@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -353,7 +352,7 @@ class Img extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final ph = Container(height: h, width: w, color: Colors.green.shade50, child: const Icon(Icons.eco, color: Colors.green));
-    return url == null ? ph : Image.network(url!, height: h, width: w, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ph);
+    return url == null ? ph : Image.network(url!, height: h, width: w, fit: BoxFit.cover, errorBuilder: (_, _, _) => ph);
   }
 }
 

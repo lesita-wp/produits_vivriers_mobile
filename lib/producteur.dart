@@ -122,7 +122,7 @@ class _PFState extends State<ProduitForm> {
               if (edit) Img(widget.p!['photo_url'], h: 140, w: double.infinity),
               PickBox('photo', 'Photo du produit', files),
               DropdownButtonFormField<String>(
-                value: cats.any((e) => '${e['id']}' == cat) ? cat : null,
+                initialValue: cats.any((e) => '${e['id']}' == cat) ? cat : null,
                 decoration: const InputDecoration(labelText: 'Catégorie', border: OutlineInputBorder()),
                 items: [for (final e in cats) DropdownMenuItem(value: '${e['id']}', child: Text('${e['libelle']}'))],
                 onChanged: (v) => setState(() => cat = v),
