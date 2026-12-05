@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'core.dart';
-
-// ---------- Favoris ----------
-
+import 'inscription.dart';
 
 class VisiteurHome extends StatelessWidget {
   const VisiteurHome({super.key});
@@ -507,7 +505,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginState extends State<LoginScreen> {
   final id = TextEditingController(), pw = TextEditingController();
   bool busy = false;
-  void go(String role) => Navigator.push(context, MaterialPageRoute(builder: (_) => RegisterScreen(role, widget.checkout)));
+      void inscription() => Navigator.push(context, MaterialPageRoute(builder: (_) => InscriptionScreen(checkout: widget.checkout, depuisConnexion: true)));
   @override
   Widget build(BuildContext c) => Scaffold(
         appBar: AppBar(title: const Text('Connexion')),
@@ -533,15 +531,16 @@ class _LoginState extends State<LoginScreen> {
                             final ok = await run(c, () => c.read<Auth>().login(id.text.trim(), pw.text));
                             if (!mounted) return;
                             setState(() => busy = false);
-                            if (ok) afterAuth(c, widget.checkout);
+                            if (ok) afterAuth(context, widget.checkout);
                           },
                     child: busy ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Se connecter'),
                   ),
                 ),
-                const Divider(height: 32),
-                TextButton(onPressed: () => go('client'), child: const Text('Créer un compte client')),
-                TextButton(onPressed: () => go('producteur'), child: const Text('Devenir producteur')),
-                TextButton(onPressed: () => go('livreur'), child: const Text('Devenir livreur')),
+                 const SizedBox(height: 20),
+                Wrap(crossAxisAlignment: WrapCrossAlignment.center, alignment: WrapAlignment.center, children: [
+                  const Text('Pas encore de compte ?'),
+                  TextButton(onPressed: inscription, child: const Text('Créer un compte', style: TextStyle(fontWeight: FontWeight.bold))),
+                ]),
               ]),
             ),
           ),

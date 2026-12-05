@@ -150,7 +150,7 @@ class _PFState extends State<ProduitForm> {
                           final ok = await run(c, () => Api.i.multi(edit ? '/producteur/produits/${widget.p!['id']}' : '/producteur/produits', {'categorie_id': cat!, for (final e in k.entries) e.key: e.value.text.trim()}, files), ok: edit ? 'Produit modifié' : 'Produit envoyé pour contrôle');
                           if (!mounted) return;
                           setState(() => busy = false);
-                          if (ok) Navigator.pop(c, true);
+                          if (ok) Navigator.pop(context, true);
                         },
                   child: Text(edit ? 'Enregistrer' : 'Publier'),
                 ),

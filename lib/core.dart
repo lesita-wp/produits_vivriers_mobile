@@ -7,12 +7,18 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/foundation.dart';
 
 // Chrome / Windows : 127.0.0.1  |  Émulateur Android : http://10.0.2.2:8000/api/v1
-const baseUrl = 'http://127.0.0.1:8000/api/v1';
-final navKey = GlobalKey<NavigatorState>();
-final msgKey = GlobalKey<ScaffoldMessengerState>();
-
+// Chrome : 127.0.0.1  |  Émulateur Android : 10.0.2.2
+// Vrai téléphone : mettre l'IP du PC (ipconfig), ex. 'http://192.168.1.20:8000/api/v1'
+final String baseUrl = kIsWeb
+    ? 'http://127.0.0.1:8000/api/v1'
+    : defaultTargetPlatform == TargetPlatform.android
+        ? 'http://10.0.2.2:8000/api/v1'
+        : 'http://127.0.0.1:8000/api/v1';
+        final navKey = GlobalKey<NavigatorState>();
+       final msgKey = GlobalKey<ScaffoldMessengerState>();
 
 // ---------- Utilitaires ----------
 num n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
