@@ -62,14 +62,13 @@ class LivDetail extends StatelessWidget {
           final aEncaisser = pa['mode'] == 'ESPECES' && pa['statut'] == 'EN_ATTENTE';
           return [
             Card(
-              color: aEncaisser ? Colors.orange.shade100 : Colors.green.shade50,
               child: ListTile(leading: Icon(aEncaisser ? Icons.payments : Icons.check_circle), title: Text(aEncaisser ? 'À encaisser : ${fcfa(M(d['commande'])['montant_total'])}' : 'Déjà payé en ligne')),
             ),
             if (s == 'ASSIGNEE') FilledButton.icon(icon: const Icon(Icons.two_wheeler), label: const Text('Démarrer la course'), onPressed: () => call(x, () => Api.i.post('/livreur/livraisons/$id/demarrer', {}), re, 'Course démarrée')),
             if (s == 'EN_COURS') ...[
               FilledButton.icon(icon: const Icon(Icons.check), label: const Text('Livré avec succès'), onPressed: () => call(x, () => Api.i.post('/livreur/livraisons/$id/livree', {}), re, 'Livraison confirmée')),
               const SizedBox(height: 8),
-              OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.red), icon: const Icon(Icons.close), label: const Text('Échec de livraison'), onPressed: () async {
+              OutlinedButton.icon(icon: const Icon(Icons.close), label: const Text('Échec de livraison'), onPressed: () async {
                 final n = await askText(x, 'Raison de l’échec', label: 'Ex : client injoignable');
                 if (n != null && x.mounted) await call(x, () => Api.i.post('/livreur/livraisons/$id/echec', {'note': n}), re, 'Échec enregistré');
               }),

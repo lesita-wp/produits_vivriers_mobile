@@ -1,5 +1,4 @@
 import 'admin_extra.dart';
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'core.dart';
@@ -13,78 +12,6 @@ class AdminHome extends StatelessWidget {
         ('Validation', Icons.verified, Validation()),
         ('Plus', Icons.more_horiz, PlusPro()),
       ]);
-}
-
-class DashboardPro extends StatefulWidget {
-  const DashboardPro({super.key});
-  @override
-  State<DashboardPro> createState() => _DashState();
-}
-
-class _DashState extends State<DashboardPro> {
-  Map<String, dynamic>? d;
-  String? err;
-  Timer? t;
-  DateTime? maj;
-  @override
-  void initState() {
-    super.initState();
-    load();
-    t = Timer.periodic(const Duration(seconds: 10), (_) => load(true)); // temps réel
-  }
-
-  @override
-  void dispose() {
-    t?.cancel();
-    super.dispose();
-  }
-
-  Future<void> load([bool silent = false]) async {
-    try {
-      final r = await Api.i.get('/admin/dashboard');
-      if (mounted) setState(() { d = M(r['data']); maj = DateTime.now(); err = null; });
-    } on ApiError catch (e) {
-      if (mounted && !silent) setState(() => err = e.message);
-    }
-  }
-
-  @override
-  Widget build(BuildContext c) {
-    final x = d;
-    String two(int v) => v.toString().padLeft(2, '0');
-    return Scaffold(
-      appBar: AppBar(title: const Text('Tableau de bord'), actions: [
-        if (maj != null) Padding(padding: const EdgeInsets.only(right: 12), child: Center(child: Text('● Live ${two(maj!.hour)}:${two(maj!.minute)}:${two(maj!.second)}', style: const TextStyle(fontSize: 12, color: Colors.green)))),
-      ]),
-      body: x == null
-          ? (err != null ? ErrV(err!, () => load()) : const Center(child: CircularProgressIndicator()))
-          : RefreshIndicator(
-              onRefresh: load,
-              child: GridView.count(
-                padding: const EdgeInsets.all(12),
-                crossAxisCount: MediaQuery.of(c).size.width > 700 ? 4 : 2,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
-                childAspectRatio: 1.4,
-                children: [
-                  Kpi('Chiffre d’affaires', fcfa(x['chiffre_affaires']), Icons.payments),
-                  Kpi('Commandes (total)', '${M(x['commandes'])['total']}', Icons.receipt_long),
-                  Kpi('Commandes en cours', '${M(x['commandes'])['en_cours']}', Icons.pending_actions),
-                  Kpi('Livrées', '${M(x['commandes'])['livrees']}', Icons.check_circle),
-                  Kpi('Échouées', '${M(x['commandes'])['echouees']}', Icons.warning),
-                  Kpi('Livraisons à attribuer', '${x['a_attribuer']}', Icons.assignment_late),
-                  Kpi('Livreurs disponibles', '${x['livreurs_disponibles']}', Icons.two_wheeler),
-                  Kpi('Producteurs à valider', '${x['producteurs_a_valider']}', Icons.hourglass_top),
-                  Kpi('Livreurs à valider', '${x['livreurs_a_valider']}', Icons.hourglass_bottom),
-                  Kpi('Clients', '${M(x['utilisateurs'])['clients']}', Icons.person),
-                  Kpi('Producteurs', '${M(x['utilisateurs'])['producteurs']}', Icons.agriculture),
-                  Kpi('Livreurs', '${M(x['utilisateurs'])['livreurs']}', Icons.badge),
-                  Kpi('Produits', '${x['produits']}', Icons.eco),
-                ],
-              ),
-            ),
-    );
-  }
 }
 
 class AdminCommandes extends StatelessWidget {
@@ -168,7 +95,7 @@ class _GestState extends State<Gest> {
                               Text(widget.type == 'producteurs' ? '${m['nom_exploitation']}' : nm(M(m['user'])), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                               Text('${nm(M(m['user']))} • ${M(m['user'])['telephone'] ?? ''}\n${M(m['user'])['email'] ?? ''}'),
                               if (widget.type == 'producteurs') Text('Localisation : ${m['localisation']}\n${m['description'] ?? ''}') else Text('Véhicule : ${m['vehicule'] ?? ''}  •  ${m['disponible'] == true ? 'Disponible' : 'Indisponible'}'),
-                              if (m['motif_rejet'] != null) Text('Motif : ${m['motif_rejet']}', style: const TextStyle(color: Colors.red)),
+                              if (m['motif_rejet'] != null) Text('Motif : ${m['motif_rejet']}'),
                               const SizedBox(height: 6),
                               Wrap(spacing: 6, children: [
                                 for (final e in M(m['documents']).entries.where((e) => e.value == true))
@@ -178,7 +105,7 @@ class _GestState extends State<Gest> {
                               Row(children: [
                                 if (s != 'VALIDE') FilledButton(onPressed: () => call(x, () => Api.i.post('/admin/${widget.type}/${m['id']}/valider', {}), re, 'Compte validé'), child: const Text('Valider')),
                                 const SizedBox(width: 8),
-                                if (s != 'REJETE') OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Colors.red), onPressed: () async {
+                                if (s != 'REJETE') OutlinedButton(onPressed: () async {
                                   final t = await askText(x, 'Motif du rejet', label: 'Motif');
                                   if (t != null && t.isNotEmpty && x.mounted) await call(x, () => Api.i.post('/admin/${widget.type}/${m['id']}/rejeter', {'motif': t}), re, 'Compte rejeté');
                                 }, child: Text(s == 'VALIDE' ? 'Suspendre' : 'Rejeter')),
@@ -223,7 +150,7 @@ class _LFState extends State<LivreurForm> {
                       final ok = await run(c, () => Api.i.multi('/admin/livreurs', {for (final e in k.entries) e.key: e.value.text.trim()}, files), ok: 'Livreur créé');
                       if (!mounted) return;
                       setState(() => busy = false);
-                      if (ok) Navigator.pop(context, true);
+                      if (ok) Navigator.pop(c, true);
                     },
                     child: const Text('Créer le livreur'),
                   ),
@@ -274,7 +201,7 @@ class _CatsState extends State<Categories> {
                 title: Text('${k['libelle']}'),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(icon: const Icon(Icons.edit), onPressed: () => save(k)),
-                  IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () async {
+                  IconButton(icon: const Icon(Icons.delete), onPressed: () async {
                     if (await confirm(x, 'Supprimer « ${k['libelle']} » ?') && x.mounted) await call(x, () => Api.i.delete('/admin/categories/${k['id']}'), re, 'Catégorie supprimée');
                   }),
                 ]),

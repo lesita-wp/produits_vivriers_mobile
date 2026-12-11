@@ -7,18 +7,12 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter/foundation.dart';
 
 // Chrome / Windows : 127.0.0.1  |  Émulateur Android : http://10.0.2.2:8000/api/v1
-// Chrome : 127.0.0.1  |  Émulateur Android : 10.0.2.2
-// Vrai téléphone : mettre l'IP du PC (ipconfig), ex. 'http://192.168.1.20:8000/api/v1'
-final String baseUrl = kIsWeb
-    ? 'http://127.0.0.1:8000/api/v1'
-    : defaultTargetPlatform == TargetPlatform.android
-        ? 'http://10.0.2.2:8000/api/v1'
-        : 'http://127.0.0.1:8000/api/v1';
-        final navKey = GlobalKey<NavigatorState>();
-       final msgKey = GlobalKey<ScaffoldMessengerState>();
+const baseUrl = 'http://127.0.0.1:8000/api/v1';
+final navKey = GlobalKey<NavigatorState>();
+final msgKey = GlobalKey<ScaffoldMessengerState>();
+
 
 // ---------- Utilitaires ----------
 num n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
@@ -56,17 +50,9 @@ const lib = {
   'ACCEPTE': 'Accepté', 'REFUSE': 'Refusé', 'REMBOURSE': 'Remboursé',
 };
 const creneaux = {'IMMEDIAT': 'Dès que possible', 'APRES_MIDI': 'Cet après-midi', 'LENDEMAIN_MATIN': 'Demain matin'};
-Color sc(String s) => switch (s) {
-      'LIVREE' || 'VALIDE' || 'ACCEPTE' => Colors.green,
-      'ANNULEE' || 'REJETE' || 'REFUSE' => Colors.red,
-      'ECHOUEE' => Colors.deepOrange,
-      'EN_ATTENTE_PAIEMENT' || 'EN_ATTENTE' || 'ASSIGNEE' => Colors.orange,
-      'EN_LIVRAISON' || 'EN_COURS' || 'ACCEPTEE' => Colors.blue,
-      _ => Colors.teal,
-    };
 void snack(BuildContext c, String m, {bool err = false}) {
   ScaffoldMessenger.of(c).hideCurrentSnackBar();
-  ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m), backgroundColor: err ? Colors.red.shade700 : Colors.green.shade700));
+  ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
 }
 
 Future<bool> run(BuildContext c, Future<void> Function() f, {String? ok}) async {
@@ -342,11 +328,10 @@ class SChip extends StatelessWidget {
   const SChip(this.s, {super.key, this.label});
   @override
   Widget build(BuildContext c) {
-    final k = sc(s);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: k.withAlpha(30), borderRadius: BorderRadius.circular(12), border: Border.all(color: k.withAlpha(120))),
-      child: Text(label ?? lib[s] ?? s, style: TextStyle(color: k, fontSize: 12, fontWeight: FontWeight.w600)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all()),
+      child: Text(label ?? lib[s] ?? s, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -357,7 +342,7 @@ class Img extends StatelessWidget {
   const Img(this.url, {super.key, this.h = 64, this.w = 64});
   @override
   Widget build(BuildContext c) {
-    final ph = Container(height: h, width: w, color: Colors.green.shade50, child: const Icon(Icons.eco, color: Colors.green));
+    final ph = SizedBox(height: h, width: w, child: const Icon(Icons.eco));
     return url == null ? ph : Image.network(url!, height: h, width: w, fit: BoxFit.cover, errorBuilder: (_, _, _) => ph);
   }
 }
@@ -366,7 +351,7 @@ class Empty extends StatelessWidget {
   final String m;
   const Empty(this.m, {super.key});
   @override
-  Widget build(BuildContext c) => Padding(padding: const EdgeInsets.all(48), child: Center(child: Text(m, style: const TextStyle(color: Colors.grey), textAlign: TextAlign.center)));
+  Widget build(BuildContext c) => Padding(padding: const EdgeInsets.all(48), child: Center(child: Text(m, textAlign: TextAlign.center)));
 }
 
 class ErrV extends StatelessWidget {
@@ -378,7 +363,7 @@ class ErrV extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.error_outline, size: 44, color: Colors.red),
+            const Icon(Icons.error_outline, size: 44),
             const SizedBox(height: 8),
             Text(m, textAlign: TextAlign.center),
             const SizedBox(height: 12),
@@ -431,7 +416,7 @@ class _PickBoxState extends State<PickBox> {
     final f = widget.files[widget.k];
     return Card(
       child: ListTile(
-        leading: Icon(f == null ? Icons.upload_file : Icons.check_circle, color: f == null ? null : Colors.green),
+        leading: Icon(f == null ? Icons.upload_file : Icons.check_circle),
         title: Text(widget.label),
         subtitle: Text(f?.name ?? 'Appuyer pour choisir une image'),
         onTap: () async {
@@ -466,10 +451,10 @@ class Kpi extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(i, color: Colors.green),
+            Icon(i),
             const SizedBox(height: 4),
             Text(v, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16), textAlign: TextAlign.center),
-            Text(l, style: const TextStyle(fontSize: 12, color: Colors.grey), textAlign: TextAlign.center),
+            Text(l, style: const TextStyle(fontSize: 12), textAlign: TextAlign.center),
           ]),
         ),
       );
@@ -534,7 +519,6 @@ class StatutBanner extends StatelessWidget {
     if (p.isEmpty || p['statut'] == 'VALIDE') return const SizedBox.shrink();
     return Container(
       width: double.infinity,
-      color: Colors.orange.shade100,
       padding: const EdgeInsets.all(12),
       child: Text(p['statut'] == 'REJETE'
           ? 'Compte rejeté : ${p['motif_rejet'] ?? ''}'
@@ -560,14 +544,14 @@ class CommandeCard extends StatelessWidget {
       ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(i, size: 20), title: Text(t), subtitle: s == null || s.isEmpty ? null : Text(s), trailing: trailing);
   Widget tel(BuildContext x, String? t) => (t == null || t.isEmpty)
       ? const SizedBox.shrink()
-      : IconButton(icon: const Icon(Icons.call, color: Colors.green), tooltip: 'Appeler', onPressed: () => appeler(x, t));
+      : IconButton(icon: const Icon(Icons.call), tooltip: 'Appeler', onPressed: () => appeler(x, t));
   Widget ligne(String l, String v) => ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(l), trailing: Text(v));
   @override
   Widget build(BuildContext x) {
     final cl = M(c['client']), clu = M(cl['user']), pr = M(c['producteur']), pu = M(pr['user']);
     final pa = M(c['paiement']), lv = M(c['livraison']), lu = M(M(lv['livreur'])['user']);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [SChip('${c['statut']}', label: '${c['statut_libelle']}'), const Spacer(), Text(dt(c['created_at']), style: const TextStyle(color: Colors.grey, fontSize: 12))]),
+      Row(children: [SChip('${c['statut']}', label: '${c['statut_libelle']}'), const Spacer(), Text(dt(c['created_at']), style: const TextStyle(fontSize: 12))]),
       const SizedBox(height: 8),
       if (clu.isNotEmpty) row(Icons.person, 'Client : ${nm(clu)}', '${clu['telephone'] ?? ''}', tel(x, clu['telephone']?.toString())),
       if (pr.isNotEmpty) row(Icons.agriculture, '${pr['nom_exploitation']}', '${pr['localisation']}', tel(x, pu['telephone']?.toString())),
@@ -583,7 +567,7 @@ class CommandeCard extends StatelessWidget {
       if (pa.isNotEmpty) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.payments), title: Text('Paiement : ${modes[pa['mode']] ?? pa['mode']}'), trailing: SChip('${pa['statut']}')),
       if (lv.isNotEmpty)
         row(Icons.local_shipping, 'Livraison : ${lib[lv['statut']] ?? lv['statut']}', lu.isEmpty ? 'Aucun livreur assigné' : 'Livreur : ${nm(lu)} • ${lu['telephone'] ?? ''}', tel(x, lu['telephone']?.toString())),
-      if (c['motif_annulation'] != null) Text('Motif : ${c['motif_annulation']}', style: const TextStyle(color: Colors.red)),
+      if (c['motif_annulation'] != null) Text('Motif : ${c['motif_annulation']}'),
       if (L(c['historiques']).isNotEmpty) ...[
         const Divider(),
         const Text('Suivi', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -759,7 +743,7 @@ class _ProfilTabState extends State<ProfilTab> {
         const SizedBox(height: 8),
         OutlinedButton.icon(icon: const Icon(Icons.lock), label: const Text('Changer le mot de passe'), onPressed: pw),
         const SizedBox(height: 8),
-        OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: Colors.red), icon: const Icon(Icons.logout), label: const Text('Se déconnecter'), onPressed: () async {
+        OutlinedButton.icon(icon: const Icon(Icons.logout), label: const Text('Se déconnecter'), onPressed: () async {
             await a.logout();
             if (c.mounted) c.read<Favs>().load();
           }),
@@ -817,11 +801,9 @@ class _NWState extends State<NotifWatcher> {
         HapticFeedback.heavyImpact();
         msgKey.currentState?.showSnackBar(SnackBar(
           duration: const Duration(seconds: 8),
-          backgroundColor: Colors.green.shade800,
           content: Text('${d['titre']} : ${d['message']}', maxLines: 3, overflow: TextOverflow.ellipsis),
           action: SnackBarAction(
             label: 'Voir',
-            textColor: Colors.white,
             onPressed: () => navKey.currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
           ),
         ));
@@ -933,7 +915,7 @@ class NotificationsScreen extends StatelessWidget {
                 : ListView(children: [
                     for (final m in l)
                       ListTile(
-                        leading: Icon(m['lu'] == true ? Icons.notifications_none : Icons.notifications_active, color: Colors.green),
+                        leading: Icon(m['lu'] == true ? Icons.notifications_none : Icons.notifications_active),
                         title: Text('${m['titre']}'),
                         subtitle: Text('${m['message']}\n${dt(m['created_at'])}'),
                         isThreeLine: true,
@@ -945,4 +927,3 @@ class NotificationsScreen extends StatelessWidget {
         ),
       );
 }
-

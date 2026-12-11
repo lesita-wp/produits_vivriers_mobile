@@ -63,7 +63,7 @@ class _DPState extends State<DashboardPro> {
     String two(int v) => v.toString().padLeft(2, '0');
     return Scaffold(
       appBar: AppBar(title: const Text('Tableau de bord'), actions: [
-        if (maj != null) Padding(padding: const EdgeInsets.only(right: 12), child: Center(child: Text('● Live ${two(maj!.hour)}:${two(maj!.minute)}:${two(maj!.second)}', style: const TextStyle(fontSize: 12, color: Colors.green)))),
+        if (maj != null) Padding(padding: const EdgeInsets.only(right: 12), child: Center(child: Text('● Live ${two(maj!.hour)}:${two(maj!.minute)}:${two(maj!.second)}', style: const TextStyle(fontSize: 12)))),
       ]),
       body: x == null
           ? (err != null ? ErrV(err!, () => load()) : const Center(child: CircularProgressIndicator()))
@@ -101,7 +101,7 @@ class _DPState extends State<DashboardPro> {
                 const SizedBox(height: 12),
                 const Text('Produits les plus vendus', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 if (L(x['top_produits']).isEmpty) const Empty('Aucune vente pour le moment'),
-                for (final p in L(x['top_produits'])) ListTile(leading: const Icon(Icons.eco, color: Colors.green), title: Text('${p['nom_produit']}'), subtitle: Text('${p['quantite']} vendus'), trailing: Text(fcfa(p['ca']))),
+                for (final p in L(x['top_produits'])) ListTile(leading: const Icon(Icons.eco), title: Text('${p['nom_produit']}'), subtitle: Text('${p['quantite']} vendus'), trailing: Text(fcfa(p['ca']))),
               ]),
             ),
     );
@@ -172,17 +172,16 @@ class _ModState extends State<ModerationProduits> {
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                       Text('${p['nom']}', style: const TextStyle(fontWeight: FontWeight.bold)),
                                       Text('${fcfa(p['prix_unitaire'])} / ${p['unite']} • stock ${p['stock']}'),
-                                      Text('${M(p['categorie'])['libelle'] ?? ''} — ${M(p['producteur'])['nom_exploitation'] ?? ''}', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                                      Text('${M(p['categorie'])['libelle'] ?? ''} — ${M(p['producteur'])['nom_exploitation'] ?? ''}', style: const TextStyle(fontSize: 12)),
                                       if ('${p['description'] ?? ''}'.isNotEmpty) Text('${p['description']}', maxLines: 3, overflow: TextOverflow.ellipsis),
                                       for (final o in L(p['options'])) Text('• ${o['libelle']} : ${fcfa(o['prix_unitaire'])}', style: const TextStyle(fontSize: 12)),
-                                      if (p['motif_rejet'] != null) Text('Motif : ${p['motif_rejet']}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                                      if (p['motif_rejet'] != null) Text('Motif : ${p['motif_rejet']}', style: const TextStyle(fontSize: 12)),
                                     ]),
                                   ),
                                 ]),
                                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                                   if (s != 'REJETE')
                                     TextButton(
-                                      style: TextButton.styleFrom(foregroundColor: Colors.red),
                                       onPressed: () async {
                                         final m = await askText(x, 'Motif du rejet', label: 'Ex : photo floue, prix incohérent');
                                         if (m != null && m.isNotEmpty && x.mounted) await call(x, () => Api.i.post('/admin/produits/${p['id']}/rejeter', {'motif': m}), re, 'Produit rejeté');
@@ -240,7 +239,7 @@ class _ZonesState extends State<ZonesScreen> {
                 : ListView(padding: const EdgeInsets.only(bottom: 80), children: [
                     for (final z in l)
                       ListTile(
-                        leading: Icon(Icons.location_on, color: z['actif'] == true ? Colors.green : Colors.grey),
+                        leading: const Icon(Icons.location_on),
                         title: Text('${z['nom']}'),
                         subtitle: Text('Frais : ${fcfa(z['frais'])}${z['seuil_gratuit'] != null ? '\nGratuit dès ${fcfa(z['seuil_gratuit'])}' : ''}'),
                         isThreeLine: z['seuil_gratuit'] != null,
@@ -248,7 +247,7 @@ class _ZonesState extends State<ZonesScreen> {
                           Switch(value: z['actif'] == true, onChanged: (v) => call(x, () => Api.i.put('/admin/zones/${z['id']}', {'actif': v}), re, v ? 'Zone activée' : 'Zone désactivée')),
                           IconButton(icon: const Icon(Icons.edit), onPressed: () => save(z)),
                           IconButton(
-                            icon: const Icon(Icons.delete, color: Colors.red),
+                            icon: const Icon(Icons.delete),
                             onPressed: () async {
                               if (await confirm(x, 'Supprimer « ${z['nom']} » ?') && x.mounted) await call(x, () => Api.i.delete('/admin/zones/${z['id']}'), re, 'Zone supprimée');
                             },
@@ -337,7 +336,7 @@ class _PromosState extends State<PromosScreen> {
                 : ListView(padding: const EdgeInsets.only(bottom: 80), children: [
                     for (final p in l)
                       ListTile(
-                        leading: const Icon(Icons.local_offer, color: Colors.green),
+                        leading: const Icon(Icons.local_offer),
                         title: Text('${p['code']}', style: const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text(detail(p)),
                         isThreeLine: true,
@@ -345,7 +344,7 @@ class _PromosState extends State<PromosScreen> {
                           Switch(value: p['actif'] == true, onChanged: (v) => call(x, () => Api.i.put('/admin/promos/${p['id']}', {'actif': v}), re, v ? 'Code activé' : 'Code désactivé')),
                           IconButton(icon: const Icon(Icons.edit), onPressed: () => save(p)),
                           IconButton(
-                            icon: const Icon(Icons.delete, color: Colors.red),
+                            icon: const Icon(Icons.delete),
                             onPressed: () async {
                               if (await confirm(x, 'Supprimer le code « ${p['code']} » ?') && x.mounted) await call(x, () => Api.i.delete('/admin/promos/${p['id']}'), re, 'Code supprimé');
                             },
@@ -392,10 +391,10 @@ class _PacksState extends State<PacksScreen> {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
                               Expanded(child: Text('${pk['nom']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                              Text(fcfa(pk['prix']), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
+                              Text(fcfa(pk['prix']), style: const TextStyle(fontWeight: FontWeight.bold)),
                             ]),
                             for (final pp in L(pk['produits'])) Text('• ${M(pp['pivot'])['quantite']} × ${pp['nom']}', style: const TextStyle(fontSize: 13)),
-                            Text('Valeur normale : ${fcfa(pk['valeur_normale'])}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                            Text('Valeur normale : ${fcfa(pk['valeur_normale'])}', style: const TextStyle(fontSize: 12)),
                             Row(children: [
                               const Text('Visible'),
                               Switch(value: pk['actif'] == true, onChanged: (v) => call(x, () => Api.i.put('/admin/packs/${pk['id']}', {'actif': v}), re, v ? 'Pack affiché' : 'Pack masqué')),
@@ -407,7 +406,7 @@ class _PacksState extends State<PacksScreen> {
                                 },
                               ),
                               IconButton(
-                                icon: const Icon(Icons.delete, color: Colors.red),
+                                icon: const Icon(Icons.delete),
                                 onPressed: () async {
                                   if (await confirm(x, 'Supprimer ce pack ?') && x.mounted) await call(x, () => Api.i.delete('/admin/packs/${pk['id']}'), re, 'Pack supprimé');
                                 },
@@ -483,7 +482,7 @@ class _PackFormState extends State<PackForm> {
                 tf(nom, 'Nom du pack (ex : Panier étudiant)'),
                 tf(desc, 'Description', lines: 2),
                 tf(prix, 'Prix fixe du pack (FCFA)', type: TextInputType.number),
-                Text('Valeur normale des produits choisis : ${fcfa(normale)}', style: const TextStyle(color: Colors.grey)),
+                Text('Valeur normale des produits choisis : ${fcfa(normale)}'),
                 const SizedBox(height: 8),
                 const Text('Produits du pack', style: TextStyle(fontWeight: FontWeight.bold)),
                 if (prods.isEmpty) const Empty('Aucun produit en ligne'),
@@ -539,9 +538,8 @@ class _FinState extends State<FinancesScreen> {
               onRefresh: re,
               child: ListView(padding: const EdgeInsets.all(12), children: [
                 Card(
-                  color: Colors.green.shade50,
                   child: ListTile(
-                    leading: const Icon(Icons.percent, color: Colors.green),
+                    leading: const Icon(Icons.percent),
                     title: Text('Commission de la plateforme : ${numStr(d['commission_pct'])} %'),
                     subtitle: const Text('Appliquée sur les commandes livrées'),
                     trailing: IconButton(
@@ -570,11 +568,11 @@ class _FinState extends State<FinancesScreen> {
                 for (final p in L(d['producteurs']))
                   Card(
                     child: ListTile(
-                      leading: const Icon(Icons.agriculture, color: Colors.green),
+                      leading: const Icon(Icons.agriculture),
                       title: Text('${p['nom_exploitation']}'),
                       subtitle: Text('${p['commandes']} commande(s) • ventes livrées ${fcfa(p['ca_livre'])}\nCommission ${fcfa(p['commission'])}'),
                       isThreeLine: true,
-                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('À reverser', style: TextStyle(fontSize: 11, color: Colors.grey)), Text(fcfa(p['net_a_reverser']), style: const TextStyle(fontWeight: FontWeight.bold))]),
+                      trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [const Text('À reverser', style: TextStyle(fontSize: 11)), Text(fcfa(p['net_a_reverser']), style: const TextStyle(fontWeight: FontWeight.bold))]),
                     ),
                   ),
               ]),

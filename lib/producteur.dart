@@ -55,7 +55,7 @@ class _PTState extends State<ProduitsTab> {
                                   SChip('${p['statut_validation']}', label: switch (p['statut_validation']) { 'VALIDE' => 'En ligne', 'REJETE' => 'Rejeté', _ => 'En contrôle' }),
                                   if (p['actif'] == false) const SChip('ANNULEE', label: 'Désactivé'),
                                 ]),
-                                if (p['statut_validation'] == 'REJETE' && p['motif_rejet'] != null) Text('Motif : ${p['motif_rejet']}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                                if (p['statut_validation'] == 'REJETE' && p['motif_rejet'] != null) Text('Motif : ${p['motif_rejet']}', style: const TextStyle(fontSize: 12)),
                               ]),
                               trailing: PopupMenuButton<String>(
                                 onSelected: (v) async {
@@ -136,7 +136,7 @@ class _PFState extends State<ProduitForm> {
               tf(k['options']!, 'Variations (facultatif) : une par ligne, format libellé=prix\nex :\n500g=1200\n1kg=2200', lines: 4),
               const Padding(
                 padding: EdgeInsets.only(bottom: 12),
-                child: Text('Le produit est contrôlé par l’administrateur (photo, prix, description) avant d’être visible. Modifier le nom, la description ou la photo relance ce contrôle.', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                child: Text('Le produit est contrôlé par l’administrateur (photo, prix, description) avant d’être visible. Modifier le nom, la description ou la photo relance ce contrôle.', style: TextStyle(fontSize: 12)),
               ),
               SizedBox(
                 width: double.infinity,
@@ -150,7 +150,7 @@ class _PFState extends State<ProduitForm> {
                           final ok = await run(c, () => Api.i.multi(edit ? '/producteur/produits/${widget.p!['id']}' : '/producteur/produits', {'categorie_id': cat!, for (final e in k.entries) e.key: e.value.text.trim()}, files), ok: edit ? 'Produit modifié' : 'Produit envoyé pour contrôle');
                           if (!mounted) return;
                           setState(() => busy = false);
-                          if (ok) Navigator.pop(context, true);
+                          if (ok) Navigator.pop(c, true);
                         },
                   child: Text(edit ? 'Enregistrer' : 'Publier'),
                 ),
@@ -183,7 +183,6 @@ class ProdCmd extends StatelessWidget {
             FilledButton.icon(icon: const Icon(Icons.check), label: const Text('Accepter la commande'), onPressed: () => call(x, () => Api.i.post('/producteur/commandes/$id/accepter', {}), re, 'Commande acceptée')),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
               icon: const Icon(Icons.close),
               label: const Text('Refuser (remboursement)'),
               onPressed: () async {
@@ -230,7 +229,7 @@ class VentesTab extends StatelessWidget {
               ]),
               const Text('Meilleurs produits', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               if (L(d['top_produits']).isEmpty) const Empty('Aucune vente pour le moment'),
-              for (final t in L(d['top_produits'])) ListTile(leading: const Icon(Icons.eco, color: Colors.green), title: Text('${t['nom_produit']}'), subtitle: Text('${t['quantite']} ${t['unite']} vendus'), trailing: Text(fcfa(t['ca']))),
+              for (final t in L(d['top_produits'])) ListTile(leading: const Icon(Icons.eco), title: Text('${t['nom_produit']}'), subtitle: Text('${t['quantite']} ${t['unite']} vendus'), trailing: Text(fcfa(t['ca']))),
             ]),
           ),
         ),
