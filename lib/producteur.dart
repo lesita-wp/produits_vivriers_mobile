@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'core.dart';
+import 'echanges.dart';
 
 class ProducteurHome extends StatelessWidget {
   const ProducteurHome({super.key});
@@ -93,6 +94,8 @@ class _PFState extends State<ProduitForm> {
   List<Map<String, dynamic>> cats = [];
   String? cat;
   bool busy = false;
+  bool perissable = false;
+  final duree = TextEditingController();
   @override
   void initState() {
     super.initState();
@@ -103,6 +106,8 @@ class _PFState extends State<ProduitForm> {
       'options': TextEditingController(text: L(p['options']).map((o) => '${o['libelle']}=${n(o['prix_unitaire']).round()}').join('\n')),
     };
     cat = p['categorie_id']?.toString();
+    perissable = p['perissable'] == true || p['perissable'] == 1;
+    duree.text = '${p['duree_max_heures'] ?? ''}';
     Api.i.get('/categories').then((r) {
       if (mounted) setState(() => cats = L(r['data']));
     }).catchError((_) {});
@@ -134,6 +139,14 @@ class _PFState extends State<ProduitForm> {
               tf(k['unite']!, 'Unité (kg, sac, régime, tas, litre...)'),
               tf(k['stock']!, 'Quantité disponible en stock', type: TextInputType.number),
               tf(k['options']!, 'Variations (facultatif) : une par ligne, format libellé=prix\nex :\n500g=1200\n1kg=2200', lines: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: perissable,
+                onChanged: (v) => setState(() => perissable = v),
+                title: const Text('Produit périssable'),
+                subtitle: const Text('Poisson, viande, œufs, laitages, fruits fragiles… Il sera confié à un livreur équipé (glacière / frigo).'),
+              ),
+              if (perissable) tf(duree, 'À livrer en moins de … heures (ex : 6)', type: TextInputType.number),
               const Padding(
                 padding: EdgeInsets.only(bottom: 12),
                 child: Text('Le produit est contrôlé par l’administrateur (photo, prix, description) avant d’être visible. Modifier le nom, la description ou la photo relance ce contrôle.', style: TextStyle(fontSize: 12)),
@@ -147,10 +160,10 @@ class _PFState extends State<ProduitForm> {
                       : () async {
                           if (cat == null) return snack(c, 'Choisissez une catégorie', err: true);
                           setState(() => busy = true);
-                          final ok = await run(c, () => Api.i.multi(edit ? '/producteur/produits/${widget.p!['id']}' : '/producteur/produits', {'categorie_id': cat!, for (final e in k.entries) e.key: e.value.text.trim()}, files), ok: edit ? 'Produit modifié' : 'Produit envoyé pour contrôle');
+                          final ok = await run(c, () => Api.i.multi(edit ? '/producteur/produits/${widget.p!['id']}' : '/producteur/produits', {'categorie_id': cat!, for (final e in k.entries) e.key: e.value.text.trim(), 'perissable': perissable ? '1' : '0', if (perissable && duree.text.trim().isNotEmpty) 'duree_max_heures': duree.text.trim()}, files), ok: edit ? 'Produit modifié' : 'Produit envoyé pour contrôle');
                           if (!mounted) return;
                           setState(() => busy = false);
-                          if (ok) Navigator.pop(c, true);
+                          if (ok) Navigator.pop(context, true);
                         },
                   child: Text(edit ? 'Enregistrer' : 'Publier'),
                 ),
@@ -203,11 +216,12 @@ class ProdCmd extends StatelessWidget {
                 if (l.isEmpty) return snack(x, 'Aucun livreur disponible', err: true);
                 final ch = await showDialog<Map<String, dynamic>>(
                   context: x,
-                  builder: (y) => SimpleDialog(title: const Text('Choisir un livreur'), children: [for (final v in l) SimpleDialogOption(onPressed: () => Navigator.pop(y, v), child: Text('${nm(M(v['user']))} • ${v['vehicule'] ?? ''}'))]),
+                  builder: (y) => SimpleDialog(title: const Text('Choisir un livreur'), children: [for (final v in l) SimpleDialogOption(onPressed: () => Navigator.pop(y, v), child: Text('${nm(M(v['user']))} • ${v['vehicule'] ?? ''}${v['refrigere'] == true ? ' • ❄ équipé froid' : ''}'))]),
                 );
                 if (ch != null && x.mounted) await call(x, () => Api.i.post('/producteur/commandes/$id/livreur', {'livreur_id': ch['id']}), re, 'Livreur assigné : il reçoit toutes les informations de la course');
               },
             ),
+          if (s != 'EN_ATTENTE_PAIEMENT' && s != 'ANNULEE') boutonDiscussion(x, id),
         ];
       });
 }
@@ -227,6 +241,15 @@ class VentesTab extends StatelessWidget {
                 Kpi('Commandes', '${d['nombre_commandes']}', Icons.receipt_long),
                 Kpi('À traiter', '${d['a_traiter']}', Icons.pending_actions),
               ]),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.account_balance_wallet, color: kVert),
+                  title: const Text('Mes versements et mon solde'),
+                  subtitle: const Text('Argent reçu, reste à recevoir, avis des clients'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(x, MaterialPageRoute(builder: (_) => const VersementsProducteur())),
+                ),
+              ),
               const Text('Meilleurs produits', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               if (L(d['top_produits']).isEmpty) const Empty('Aucune vente pour le moment'),
               for (final t in L(d['top_produits'])) ListTile(leading: const Icon(Icons.eco), title: Text('${t['nom_produit']}'), subtitle: Text('${t['quantite']} ${t['unite']} vendus'), trailing: Text(fcfa(t['ca']))),

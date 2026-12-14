@@ -1,18 +1,222 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'suivi.dart';
+import 'echanges.dart';
 
-// Chrome / Windows : 127.0.0.1  |  Émulateur Android : http://10.0.2.2:8000/api/v1
-const baseUrl = 'http://127.0.0.1:8000/api/v1';
+// Adresse de l'API. Par défaut : émulateur Android (10.0.2.2 = le PC vu depuis l'émulateur).
+// Pour un vrai téléphone, on la donne à la compilation :
+//   flutter build apk --release --dart-define=API_URL=http://<IP-du-PC>:8000/api/v1
+// Chrome / Windows : --dart-define=API_URL=http://127.0.0.1:8000/api/v1
+const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000/api/v1');
+
+/// Adresse actuelle de l'API. Modifiable dans l'appli (« Adresse du serveur ») :
+/// quand l'adresse du tunnel change, plus besoin de recompiler l'APK.
+String baseUrl = apiParDefaut;
+
+/// À appeler au démarrage : reprend l'adresse enregistrée sur le téléphone, s'il y en a une.
+Future<void> chargerAdresseApi() async {
+  final s = (await SharedPreferences.getInstance()).getString('api_url');
+  if (s != null && s.trim().isNotEmpty) baseUrl = s.trim();
+}
+
+/// Nettoie ce que la personne a collé : espaces, « / » final, « /api/v1 » ajouté si oublié.
+String normaliserAdresseApi(String brut) {
+  var u = brut.trim();
+  while (u.endsWith('/')) {
+    u = u.substring(0, u.length - 1);
+  }
+  if (u.isEmpty) return u;
+  if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'https://$u';
+  if (!u.endsWith('/api/v1')) u = '$u/api/v1';
+  return u;
+}
+
+/// Fenêtre « Adresse du serveur » : coller l'adresse du tunnel, la tester, l'enregistrer.
+Future<void> reglerServeur(BuildContext c) async {
+  final ctrl = TextEditingController(text: baseUrl);
+  String? etat;
+  bool test = false;
+  final enregistre = await showDialog<bool>(
+    context: c,
+    builder: (x) => StatefulBuilder(
+      builder: (x, maj) {
+        Future<bool> tester() async {
+          maj(() { test = true; etat = 'Test en cours…'; });
+          try {
+            final r = await http.get(Uri.parse('${normaliserAdresseApi(ctrl.text)}/categories')).timeout(const Duration(seconds: 25));
+            final ok = r.statusCode == 200 && r.body.contains('data');
+            maj(() => etat = ok ? '✅ Serveur joignable' : '❌ Le serveur répond mais pas comme prévu (code ${r.statusCode})');
+            return ok;
+          } catch (_) {
+            maj(() => etat = '❌ Serveur injoignable. Vérifiez le tunnel et le serveur Laravel.');
+            return false;
+          } finally {
+            maj(() => test = false);
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Adresse du serveur'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Collez l’adresse du tunnel (ex. https://xxxx.trycloudflare.com).', style: TextStyle(fontSize: 13)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: const InputDecoration(hintText: 'https://…/api/v1'),
+            ),
+            if (etat != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(etat!, style: const TextStyle(fontSize: 13))),
+          ]),
+          actions: [
+            TextButton(onPressed: () => ctrl.text = apiParDefaut, child: const Text('Par défaut')),
+            TextButton(onPressed: test ? null : tester, child: const Text('Tester')),
+            FilledButton(onPressed: test ? null : () => Navigator.pop(x, true), child: const Text('Enregistrer')),
+          ],
+        );
+      },
+    ),
+  );
+  if (enregistre != true) return;
+  final u = normaliserAdresseApi(ctrl.text);
+  if (u.isEmpty || u == baseUrl) return;
+  baseUrl = u;
+  await (await SharedPreferences.getInstance()).setString('api_url', u);
+  // Les données gardées en cache pointent vers l'ancienne adresse (images) : on repart de zéro.
+  await CacheApi.vider();
+  if (c.mounted) snack(c, 'Adresse enregistrée. Revenez à l’accueil pour recharger les produits.');
+}
 final navKey = GlobalKey<NavigatorState>();
+
+// ---------- Charte graphique (vert, fond clair, cartes blanches arrondies) ----------
+const kVert = Color(0xFF0B8A0B);
+const kVertFonce = Color(0xFF066A06);
+const kVertClair = Color(0xFFE8F5E6);
+const kFond = Color(0xFFF7F8F7);
+const kBord = Color(0xFFE6E9E6);
+const kGris = Color(0xFF6B6F6B);
+
+ThemeData appTheme() {
+  final cs = ColorScheme.fromSeed(seedColor: kVert, primary: kVert, surface: Colors.white);
+  OutlineInputBorder bord(Color couleur, [double w = 1]) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: couleur, width: w));
+  final base = ThemeData(useMaterial3: true, colorScheme: cs);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: cs,
+    // Police Poppins : ronde et moderne, pour toute l'appli
+    fontFamily: GoogleFonts.poppins().fontFamily,
+    textTheme: GoogleFonts.poppinsTextTheme(base.textTheme),
+    scaffoldBackgroundColor: kFond,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: kFond,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: Colors.black87),
+      iconTheme: IconThemeData(color: Colors.black87),
+    ),
+    cardTheme: CardThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: kBord)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: kVert,
+        foregroundColor: Colors.white,
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(shape: const StadiumBorder(), foregroundColor: kVert)),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white,
+      border: bord(kBord),
+      enabledBorder: bord(kBord),
+      focusedBorder: bord(kVert, 1.6),
+    ),
+    chipTheme: const ChipThemeData(
+      backgroundColor: kVertClair,
+      side: BorderSide.none,
+      shape: StadiumBorder(),
+      labelStyle: TextStyle(color: kVert, fontWeight: FontWeight.w500),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: Colors.transparent,
+      elevation: 0,
+      height: 68,
+      iconTheme: WidgetStateProperty.resolveWith(
+        (e) => IconThemeData(size: 26, color: e.contains(WidgetState.selected) ? kVert : const Color(0xFF3D403D)),
+      ),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (e) => TextStyle(
+          fontSize: 12.5,
+          fontWeight: e.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
+          color: e.contains(WidgetState.selected) ? kVert : const Color(0xFF3D403D),
+        ),
+      ),
+    ),
+  );
+}
 final msgKey = GlobalKey<ScaffoldMessengerState>();
 
+
+// ---------- Cache des réponses de l'API ----------
+// Les listes déjà chargées (produits, catégories) sont gardées en mémoire et sur le téléphone :
+// l'écran s'affiche tout de suite avec elles, puis l'appli vérifie en arrière-plan s'il y a du nouveau.
+class CacheApi {
+  static final _memoire = <String, Map<String, dynamic>>{};
+
+  static String cle(String chemin, [Map<String, dynamic>? params]) {
+    final p = {...?params}..removeWhere((_, v) => v == null || '$v'.isEmpty);
+    final cles = p.keys.toList()..sort();
+    return '$chemin?${cles.map((k) => '$k=${p[k]}').join('&')}';
+  }
+
+  /// Réponse déjà connue (mémoire, sinon stockage du téléphone), ou null.
+  static Future<Map<String, dynamic>?> lire(String cle) async {
+    final m = _memoire[cle];
+    if (m != null) return m;
+    final s = (await SharedPreferences.getInstance()).getString('cache:$cle');
+    if (s == null) return null;
+    try {
+      return _memoire[cle] = M(jsonDecode(s));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Version synchrone (mémoire seulement) : pour afficher sans attendre.
+  static Map<String, dynamic>? immediat(String cle) => _memoire[cle];
+
+  /// Efface tout le cache (après un changement d'adresse du serveur).
+  static Future<void> vider() async {
+    _memoire.clear();
+    final prefs = await SharedPreferences.getInstance();
+    for (final k in prefs.getKeys().where((k) => k.startsWith('cache:')).toList()) {
+      await prefs.remove(k);
+    }
+  }
+
+  static Future<void> ecrire(String cle, Map<String, dynamic> valeur, {bool disque = true}) async {
+    _memoire[cle] = valeur;
+    if (disque) (await SharedPreferences.getInstance()).setString('cache:$cle', jsonEncode(valeur));
+  }
+}
 
 // ---------- Utilitaires ----------
 num n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
@@ -47,7 +251,7 @@ const lib = {
   'PRETE_A_LIVRER': 'Prête à livrer', 'EN_LIVRAISON': 'En livraison', 'LIVREE': 'Livrée',
   'ECHOUEE': 'Échouée', 'ANNULEE': 'Annulée', 'EN_ATTENTE': 'En attente', 'ASSIGNEE': 'Assignée',
   'ACCEPTEE': 'Acceptée', 'EN_COURS': 'En cours', 'VALIDE': 'Validé', 'REJETE': 'Rejeté',
-  'ACCEPTE': 'Accepté', 'REFUSE': 'Refusé', 'REMBOURSE': 'Remboursé',
+  'ACCEPTE': 'Accepté', 'REFUSE': 'Refusé', 'REMBOURSE': 'Remboursé', 'DEMANDE': 'En examen',
 };
 const creneaux = {'IMMEDIAT': 'Dès que possible', 'APRES_MIDI': 'Cet après-midi', 'LENDEMAIN_MATIN': 'Demain matin'};
 void snack(BuildContext c, String m, {bool err = false}) {
@@ -220,6 +424,19 @@ class Auth extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Remplace les infos du compte (après une vérification de code, par ex.).
+  void rafraichir(Map<String, dynamic> u) {
+    user = u;
+    notifyListeners();
+  }
+
+  /// Compte supprimé côté serveur : on oublie la session sur le téléphone.
+  Future<void> oublier() async {
+    await Api.i.setToken(null);
+    user = null;
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     try {
       await Api.i.post('/logout');
@@ -343,7 +560,9 @@ class Img extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final ph = SizedBox(height: h, width: w, child: const Icon(Icons.eco));
-    return url == null ? ph : Image.network(url!, height: h, width: w, fit: BoxFit.cover, errorBuilder: (_, _, _) => ph);
+    return url == null
+        ? ph
+        : CachedNetworkImage(imageUrl: url!, height: h, width: w, fit: BoxFit.cover, memCacheWidth: 300, errorWidget: (_, _, _) => ph);
   }
 }
 
@@ -368,6 +587,15 @@ class ErrV extends StatelessWidget {
             Text(m, textAlign: TextAlign.center),
             const SizedBox(height: 12),
             FilledButton(onPressed: retry, child: const Text('Réessayer')),
+            const SizedBox(height: 4),
+            TextButton.icon(
+              onPressed: () async {
+                await reglerServeur(c);
+                retry();
+              },
+              icon: const Icon(Icons.dns_outlined, size: 18),
+              label: const Text('Adresse du serveur'),
+            ),
           ]),
         ),
       );
@@ -500,10 +728,13 @@ class _ShellState extends State<Shell> {
           },
           child: Scaffold(
             body: widget.tabs[i].$3,
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: i,
-              onDestinationSelected: (v) => setState(() => i = v),
-              destinations: [for (final t in widget.tabs) NavigationDestination(icon: Icon(t.$2), label: t.$1)],
+            bottomNavigationBar: DecoratedBox(
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: kBord))),
+              child: NavigationBar(
+                selectedIndex: i,
+                onDestinationSelected: (v) => setState(() => i = v),
+                destinations: [for (final t in widget.tabs) NavigationDestination(icon: Icon(t.$2), label: t.$1)],
+              ),
             ),
           ),
         ),
@@ -735,8 +966,24 @@ class _ProfilTabState extends State<ProfilTab> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Center(child: Chip(label: Text('${u['role']}'.toUpperCase()))),
         const StatutBanner(),
-        if (u['role'] == 'livreur')
+        const BandeauVerification(),
+        if (u['role'] == 'livreur') ...[
           SwitchListTile(title: const Text('Je suis disponible'), value: lv['disponible'] == true, onChanged: (v) => run(c, () => a.update({'disponible': v}))),
+          SwitchListTile(
+            title: const Text('Équipé pour le froid'),
+            subtitle: const Text('Véhicule réfrigéré ou glacière : vous pouvez livrer les produits périssables.'),
+            value: lv['refrigere'] == true,
+            onChanged: (v) => run(c, () => a.update({'refrigere': v})),
+          ),
+        ],
+        if (u['role'] != 'admin' && u['telephone_verifie_le'] == null && '${u['telephone'] ?? ''}'.isNotEmpty)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.sms_outlined),
+            title: const Text('Vérifier mon numéro de téléphone'),
+            subtitle: const Text('Un code vous est envoyé par SMS.'),
+            onTap: () => verifierCompte(c, 'telephone'),
+          ),
         const SizedBox(height: 8),
         for (final e in k.entries) tf(e.value, labels[e.key] ?? e.key, lines: e.key == 'repere' || e.key == 'description' ? 2 : 1),
         FilledButton.icon(icon: const Icon(Icons.save), label: const Text('Enregistrer'), onPressed: () => run(c, () => a.update({for (final e in k.entries) e.key: e.value.text.trim()}), ok: 'Profil mis à jour')),
@@ -754,12 +1001,26 @@ class _ProfilTabState extends State<ProfilTab> {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
         ),
+        if (u['role'] != 'admin') ...[
+          const Divider(height: 32),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            icon: const Icon(Icons.delete_forever_outlined),
+            label: const Text('Supprimer mon compte'),
+            onPressed: () async {
+              await supprimerCompte(c);
+              if (c.mounted) c.read<Favs>().load();
+            },
+          ),
+        ],
       ]),
     );
   }
 }
 
 // ---------- Notifications (alerte sonore + liste) ----------
+void ouvrirNotifications() => navKey.currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+
 class NotifWatcher extends StatefulWidget {
   final Widget child;
   const NotifWatcher({super.key, required this.child});
@@ -793,10 +1054,12 @@ class _NWState extends State<NotifWatcher> {
       final id = d.isEmpty ? 0 : n(d['id']).toInt();
       if (dernier == -1) {
         dernier = id;
+        NotifSysteme.demanderAutorisation(); // une fois connecté
         return;
       }
       if (id > dernier) {
         dernier = id;
+        NotifSysteme.afficher(id, '${d['titre']}', '${d['message']}');
         SystemSound.play(SystemSoundType.alert);
         HapticFeedback.heavyImpact();
         msgKey.currentState?.showSnackBar(SnackBar(

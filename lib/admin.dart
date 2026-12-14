@@ -2,6 +2,8 @@ import 'admin_extra.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'core.dart';
+import 'echanges.dart';
+import 'suivi.dart';
 
 class AdminHome extends StatelessWidget {
   const AdminHome({super.key});
@@ -28,6 +30,40 @@ class AdminCmd extends StatelessWidget {
   const AdminCmd(this.id, {super.key});
   @override
   Widget build(BuildContext c) => CmdDetail('/admin/commandes/$id', 'Commande #$id', (x, d, re) => [
+        if (d['statut'] == 'EN_LIVRAISON') CarteLivreur(d),
+        if (d['statut'] == 'LIVREE' && d['livraison'] != null)
+          Card(
+            child: ListTile(
+              leading: Icon(M(d['livraison'])['code_confirme'] == 1 || M(d['livraison'])['code_confirme'] == true ? Icons.verified : Icons.photo_camera, color: kVert),
+              title: Text(M(d['livraison'])['code_confirme'] == 1 || M(d['livraison'])['code_confirme'] == true ? 'Remise confirmée par le code du client' : 'Remise déclarée sans le code du client'),
+              trailing: M(d['livraison'])['photo_preuve'] != null
+                  ? TextButton(
+                      onPressed: () => showDialog(
+                        context: x,
+                        builder: (y) => AlertDialog(
+                          title: const Text('Photo de la remise'),
+                          content: SingleChildScrollView(child: DocImg('/admin/preuves/${M(d['livraison'])['id']}')),
+                          actions: [TextButton(onPressed: () => Navigator.pop(y), child: const Text('Fermer'))],
+                        ),
+                      ),
+                      child: const Text('Voir la photo'),
+                    )
+                  : null,
+            ),
+          ),
+        if (d['statut'] != 'EN_ATTENTE_PAIEMENT') boutonDiscussion(x, id),
+        if (M(d['remboursement']).isNotEmpty) ...[
+          CarteRemboursement(M(d['remboursement'])),
+          if (M(d['remboursement'])['statut'] == 'DEMANDE')
+            TextButton.icon(
+              icon: const Icon(Icons.currency_exchange),
+              label: const Text('Traiter dans « Remboursements »'),
+              onPressed: () async {
+                await Navigator.push(x, MaterialPageRoute(builder: (_) => const RemboursementsScreen()));
+                re();
+              },
+            ),
+        ],
         if (d['statut'] == 'PRETE_A_LIVRER' || d['statut'] == 'ECHOUEE')
           FilledButton.icon(icon: const Icon(Icons.assignment_ind), label: Text(d['statut'] == 'ECHOUEE' ? 'Livraison échouée (le livreur peut relancer)' : 'Assigner un livreur'), onPressed: d['statut'] == 'ECHOUEE' ? null : () async {
             List<Map<String, dynamic>> l = [];
@@ -36,7 +72,7 @@ class AdminCmd extends StatelessWidget {
             if (l.isEmpty) return snack(x, 'Aucun livreur disponible', err: true);
             final ch = await showDialog<Map<String, dynamic>>(
               context: x,
-              builder: (y) => SimpleDialog(title: const Text('Choisir un livreur disponible'), children: [for (final v in l) SimpleDialogOption(onPressed: () => Navigator.pop(y, v), child: Text('${nm(M(v['user']))} • ${v['vehicule'] ?? ''}'))]),
+              builder: (y) => SimpleDialog(title: const Text('Choisir un livreur disponible'), children: [for (final v in l) SimpleDialogOption(onPressed: () => Navigator.pop(y, v), child: Text('${nm(M(v['user']))} • ${v['vehicule'] ?? ''}${v['refrigere'] == true ? ' • ❄ équipé froid' : ''}'))]),
             );
             if (ch != null && x.mounted) await call(x, () => Api.i.post('/admin/commandes/$id/assigner', {'livreur_id': ch['id']}), re, 'Livreur assigné');
           }),
@@ -150,7 +186,7 @@ class _LFState extends State<LivreurForm> {
                       final ok = await run(c, () => Api.i.multi('/admin/livreurs', {for (final e in k.entries) e.key: e.value.text.trim()}, files), ok: 'Livreur créé');
                       if (!mounted) return;
                       setState(() => busy = false);
-                      if (ok) Navigator.pop(c, true);
+                      if (ok) Navigator.pop(context, true);
                     },
                     child: const Text('Créer le livreur'),
                   ),

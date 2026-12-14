@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Suivi GPS du livreur pendant la course -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- Notifications dans la barre du téléphone (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
        <application
         android:usesCleartextTraffic="true"
-        android:label="produits_vivriers_mobile"
+        android:label="Produits Vivriers"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

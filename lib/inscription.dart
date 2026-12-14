@@ -19,7 +19,7 @@ class InscriptionScreen extends StatefulWidget {
 }
 
 class _InscriptionState extends State<InscriptionScreen> {
-  static const _vert = Color(0xFF2E7D32);
+  static const _vert = kVert;
 
   // Les trois profils proposés : (code, titre, description courte)
   static const profils = [
@@ -240,9 +240,9 @@ class _CarteProfil extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
-    const vert = Color(0xFF2E7D32);
+    const vert = kVert;
     return Material(
-      color: choisi ? const Color(0xFFE8F5E9) : Colors.white,
+      color: choisi ? kVertClair : Colors.white,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
@@ -298,7 +298,7 @@ class _Champ extends StatelessWidget {
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             suffixIcon: suffix,
             enabledBorder: bord(Colors.grey.shade300),
-            focusedBorder: bord(const Color(0xFF2E7D32), 2),
+            focusedBorder: bord(kVert, 2),
           ),
         ),
       ]),

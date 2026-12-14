@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'core.dart';
+import 'echanges.dart';
+import 'suivi.dart';
 import 'admin.dart';
 
 num? parseNum(String s) => s.trim().isEmpty ? null : num.tryParse(s.trim().replaceAll(' ', '').replaceAll(',', '.'));
@@ -117,6 +119,8 @@ class PlusPro extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(leading: backBtn(c), title: const Text('Gestion')),
       body: ListView(children: [
+        t(Icons.currency_exchange, 'Remboursements et réclamations', const RemboursementsScreen()),
+        t(Icons.account_balance, 'Versements aux producteurs', const VersementsAdmin()),
         t(Icons.fact_check, 'Contrôle des produits', const ModerationProduits()),
         t(Icons.map, 'Zones et tarifs de livraison', const ZonesScreen()),
         t(Icons.local_offer, 'Codes promo', const PromosScreen()),
@@ -214,13 +218,26 @@ class _ZonesState extends State<ZonesScreen> {
     final v = await formDialog(
       context,
       z == null ? 'Nouvelle zone' : 'Modifier la zone',
-      {'nom': 'Nom du quartier / de la zone', 'frais': 'Frais de livraison (FCFA)', 'seuil': 'Livraison gratuite dès (FCFA, facultatif)'},
-      z == null ? {} : {'nom': '${z['nom']}', 'frais': numStr(z['frais']), 'seuil': z['seuil_gratuit'] == null ? '' : numStr(z['seuil_gratuit'])},
+      {
+        'nom': 'Nom du quartier / de la ville',
+        'frais': 'Frais de livraison (FCFA)',
+        'seuil': 'Livraison gratuite dès (FCFA, facultatif)',
+        'delai': 'Délai de livraison en heures (facultatif, ex : 48 pour une province)',
+      },
+      z == null
+          ? {}
+          : {
+              'nom': '${z['nom']}',
+              'frais': numStr(z['frais']),
+              'seuil': z['seuil_gratuit'] == null ? '' : numStr(z['seuil_gratuit']),
+              'delai': z['delai_heures'] == null ? '' : '${z['delai_heures']}',
+            },
     );
     if (v == null || !mounted) return;
     final frais = parseNum(v['frais']!);
     if (v['nom']!.isEmpty || frais == null) return snack(context, 'Nom et frais valides requis', err: true);
-    final body = <String, dynamic>{'nom': v['nom'], 'frais': frais, 'seuil_gratuit': parseNum(v['seuil']!)};
+    final delai = int.tryParse(v['delai']!.trim());
+    final body = <String, dynamic>{'nom': v['nom'], 'frais': frais, 'seuil_gratuit': parseNum(v['seuil']!), 'delai_heures': delai, 'province': (delai ?? 0) >= 24};
     final ok = await run(context, () => z == null ? Api.i.post('/admin/zones', body) : Api.i.put('/admin/zones/${z['id']}', body), ok: 'Zone enregistrée');
     if (ok && mounted) setState(() => r++);
   }
@@ -241,7 +258,7 @@ class _ZonesState extends State<ZonesScreen> {
                       ListTile(
                         leading: const Icon(Icons.location_on),
                         title: Text('${z['nom']}'),
-                        subtitle: Text('Frais : ${fcfa(z['frais'])}${z['seuil_gratuit'] != null ? '\nGratuit dès ${fcfa(z['seuil_gratuit'])}' : ''}'),
+                        subtitle: Text('Frais : ${fcfa(z['frais'])}${z['delai_heures'] != null ? ' · délai ~${z['delai_heures']} h' : ''}${z['seuil_gratuit'] != null ? '\nGratuit dès ${fcfa(z['seuil_gratuit'])}' : ''}'),
                         isThreeLine: z['seuil_gratuit'] != null,
                         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                           Switch(value: z['actif'] == true, onChanged: (v) => call(x, () => Api.i.put('/admin/zones/${z['id']}', {'actif': v}), re, v ? 'Zone activée' : 'Zone désactivée')),
@@ -561,6 +578,7 @@ class _FinState extends State<FinancesScreen> {
                   Kpi('Net à reverser aux producteurs', fcfa(t['net_a_reverser']), Icons.payments),
                   Kpi('Frais de livraison', fcfa(t['frais_livraison']), Icons.local_shipping),
                   Kpi('Remises accordées', fcfa(t['remises']), Icons.local_offer),
+                  Kpi('Remboursé aux clients', fcfa(t['rembourse']), Icons.currency_exchange),
                 ]),
                 const SizedBox(height: 8),
                 const Text('Par producteur', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),

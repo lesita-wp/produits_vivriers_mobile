@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
+import 'package:video_player/video_player.dart';
 import 'core.dart';
+import 'echanges.dart';
 import 'inscription.dart';
+import 'suivi.dart';
 import 'accueil.dart' show VitrineFlottante;
 
 // ---------- Favoris ----------
@@ -15,11 +19,11 @@ class VisiteurHome extends StatelessWidget {
   Widget build(BuildContext c) {
     final n0 = c.watch<Cart>().count;
     return Shell([
-      ('Catalogue', Icons.storefront, const CatalogueTab()),
-      ('Packs', Icons.card_giftcard, const PacksTab()),
-      ('Panier${n0 > 0 ? ' ($n0)' : ''}', Icons.shopping_cart, const PanierTab()),
-      ('Commandes', Icons.receipt_long, const MesCommandes()),
-      ('Compte', Icons.person, const CompteTab()),
+      ('Accueil', Icons.home_rounded, const CatalogueTab()),
+      ('Favoris', Icons.favorite_border, const FavorisScreen()),
+      ('Commandes', Icons.receipt_long_outlined, const MesCommandes()),
+      ('Panier${n0 > 0 ? ' ($n0)' : ''}', Icons.shopping_cart_outlined, const PanierTab()),
+      ('Profil', Icons.account_circle_outlined, const CompteTab()),
     ]);
   }
 }
@@ -67,41 +71,82 @@ class _CatState extends State<CatalogueTab> {
   bool loading = false;
   String? err, cat;
   String tri = 'recent';
+  /// Produits détourés montrés dans la bannière verte (choisis au premier chargement).
+  List<Map<String, dynamic>> vedettes = [];
 
   @override
   void initState() {
     super.initState();
+    // Catégories : affichées tout de suite si déjà connues, puis rafraîchies.
+    final cleCats = CacheApi.cle('/categories');
+    cats = L(CacheApi.immediat(cleCats)?['data']);
+    CacheApi.lire(cleCats).then((m) {
+      if (m != null && mounted && cats.isEmpty) setState(() => cats = L(m['data']));
+    });
     Api.i.get('/categories').then((r) {
+      CacheApi.ecrire(cleCats, {'data': r['data']});
       if (mounted) setState(() => cats = L(r['data']));
     }).catchError((_) {});
     load(true);
   }
 
+  /// Numéro de la dernière demande : une réponse arrivée trop tard (filtre changé entre-temps) est ignorée.
+  int _demande = 0;
+
   Future<void> load([bool reset = false]) async {
     if (reset) {
       page = 1;
-      items = [];
       if (context.read<Auth>().role == 'client') context.read<Favs>().load();
     }
+    final params = <String, dynamic>{
+      'q': q.text.trim(), 'categorie_id': cat, 'tri': tri,
+      'prix_min': pmin.text.trim(), 'prix_max': pmax.text.trim(), 'page': page,
+    };
+    final cle = CacheApi.cle('/produits', params);
+    final numero = ++_demande;
+
+    // 1. Ce qu'on connaît déjà s'affiche tout de suite (aucune attente).
+    if (reset) {
+      final connu = CacheApi.immediat(cle) ?? await CacheApi.lire(cle);
+      if (!mounted || numero != _demande) return;
+      setState(() {
+        items = connu == null ? [] : L(connu['data']);
+        last = connu == null ? 1 : n(connu['last_page']).toInt();
+        _vedettes();
+      });
+    }
+    // Le rond de chargement n'apparaît que s'il n'y a encore rien à montrer.
     setState(() {
       loading = true;
       err = null;
     });
+
+    // 2. On demande la version à jour au serveur, sans bloquer l'écran.
     try {
-      final r = await Api.i.get('/produits', {
-        'q': q.text.trim(), 'categorie_id': cat, 'tri': tri,
-        'prix_min': pmin.text.trim(), 'prix_max': pmax.text.trim(), 'page': page,
-      });
-      if (!mounted) return;
+      final r = await Api.i.get('/produits', params);
+      if (!mounted || numero != _demande) return;
+      final frais = L(r['data']);
+      // On n'enregistre sur le téléphone que les listes sans recherche texte (elles reviennent souvent).
+      CacheApi.ecrire(cle, {'data': r['data'], 'last_page': r['last_page']}, disque: q.text.trim().isEmpty);
       setState(() {
-        items.addAll(L(r['data']));
+        if (page == 1) {
+          items = frais;
+        } else {
+          items.addAll(frais);
+        }
         last = n(r['last_page']).toInt();
+        _vedettes();
       });
     } on ApiError catch (e) {
-      if (mounted) setState(() => err = e.message);
+      // Pas de réseau mais des produits déjà affichés : on les garde sans message d'erreur.
+      if (mounted && numero == _demande && items.isEmpty) setState(() => err = e.message);
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && numero == _demande) setState(() => loading = false);
     }
+  }
+
+  void _vedettes() {
+    if (vedettes.isEmpty) vedettes = items.where((p) => p['photo_modele_url'] != null).take(3).toList();
   }
 
   Future<void> filtrer() async {
@@ -125,93 +170,510 @@ class _CatState extends State<CatalogueTab> {
   @override
   Widget build(BuildContext c) {
     final auth = c.watch<Auth>();
+    final client = M(M(auth.user)['client']);
+    final adresse = [client['quartier'], client['ville']].where((e) => e != null && '$e'.trim().isNotEmpty).join(', ');
+    final nomCat = cat == null ? null : '${cats.firstWhere((k) => '${k['id']}' == cat, orElse: () => <String, dynamic>{})['libelle'] ?? ''}';
     return Scaffold(
-      appBar: AppBar(title: const Text('Produits locaux'), actions: [
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.sort),
-          tooltip: 'Trier',
-          onSelected: (v) { tri = v; load(true); },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'recent', child: Text('Plus récents')),
-            PopupMenuItem(value: 'prix_asc', child: Text('Prix croissant')),
-            PopupMenuItem(value: 'prix_desc', child: Text('Prix décroissant')),
-            PopupMenuItem(value: 'nom', child: Text('Nom A-Z')),
-          ],
-        ),
-        IconButton(icon: const Icon(Icons.tune), tooltip: 'Filtrer par prix', onPressed: filtrer),
-        IconButton(
-          icon: const Icon(Icons.favorite_border),
-          tooltip: 'Mes favoris',
-          onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const FavorisScreen())),
-        ),
-        if (auth.user == null) TextButton(onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const LoginScreen())), child: const Text('Connexion')),
-      ]),
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-          child: TextField(
-            controller: q,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => load(true),
-            decoration: InputDecoration(
-              hintText: 'Rechercher un produit...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(icon: const Icon(Icons.clear), onPressed: () { q.clear(); load(true); }),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: () => load(true),
+          child: CustomScrollView(slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _EnTete(adresse: adresse.isEmpty ? 'Libreville, Gabon' : adresse, connecte: auth.user != null),
+                  const SizedBox(height: 18),
+                  _BarreRecherche(
+                    ctrl: q,
+                    onRecherche: () => load(true),
+                    onFiltre: filtrer,
+                    onTri: (v) { tri = v; load(true); },
+                  ),
+                  const SizedBox(height: 18),
+                  const _CartePromo(),
+                  const SizedBox(height: 22),
+                ]),
+              ),
             ),
-          ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => load(true),
-            child: CustomScrollView(slivers: [
-              // Grande bannière qui défile toute seule
-              if (cats.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _BanniereCategories(cats: cats, onChoisir: (id) { cat = id; load(true); }),
-                ),
-              // Catégories en ronds
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 112,
-                  child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(8, 10, 8, 0), children: [
-                    _RondCategorie(nom: 'Tous', image: null, choisi: cat == null, onTap: () { cat = null; load(true); }),
+            // Catégories : tuiles carrées, nom en dessous
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 102,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    _TuileCategorie(nom: 'Tous', image: null, choisi: cat == null, onTap: () { cat = null; load(true); }),
                     for (final k in cats)
-                      _RondCategorie(
+                      _TuileCategorie(
                         nom: '${k['libelle']}',
                         image: imageCategorie('${k['libelle']}'),
                         choisi: cat == '${k['id']}',
                         onTap: () { cat = '${k['id']}'; load(true); },
                       ),
-                  ]),
+                  ],
                 ),
               ),
-              // Produits
-              if (err != null && items.isEmpty)
-                SliverFillRemaining(hasScrollBody: false, child: ErrV(err!, () => load(true)))
-              else if (items.isEmpty && loading)
-                const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
-              else if (items.isEmpty)
-                const SliverFillRemaining(hasScrollBody: false, child: Empty('Aucun produit trouvé'))
-              else ...[
-                SliverPadding(
-                  padding: const EdgeInsets.all(8),
-                  sliver: SliverGrid.builder(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, childAspectRatio: 1, crossAxisSpacing: 4, mainAxisSpacing: 4),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) => _Apparition(index: i, child: ProduitCard(items[i])),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: const _CarrouselVideo(),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 12, 6),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(nomCat ?? 'Produits du moment', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  ),
+                  TextButton(
+                    onPressed: () { cat = null; q.clear(); pmin.clear(); pmax.clear(); load(true); },
+                    child: const Text('Voir tout', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                ]),
+              ),
+            ),
+            if (err != null && items.isEmpty)
+              SliverFillRemaining(hasScrollBody: false, child: ErrV(err!, () => load(true)))
+            else if (items.isEmpty && loading)
+              const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
+            else if (items.isEmpty)
+              const SliverFillRemaining(hasScrollBody: false, child: Empty('Aucun produit trouvé'))
+            else ...[
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 220,
+                    childAspectRatio: .72,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                  ),
+                  itemCount: items.length,
+                  itemBuilder: (_, i) => _Apparition(index: i, child: ProduitCard(items[i])),
+                ),
+              ),
+              if (page < last)
+                SliverToBoxAdapter(
+                  child: Center(child: TextButton(onPressed: loading ? null : () { page++; load(); }, child: const Text('Voir plus'))),
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- En-tête : « Livrer à » + adresse + cloche ----------
+class _EnTete extends StatelessWidget {
+  final String adresse;
+  final bool connecte;
+  const _EnTete({required this.adresse, required this.connecte});
+
+  @override
+  Widget build(BuildContext c) => Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Livrer à', style: TextStyle(fontSize: 13, color: kGris)),
+            const SizedBox(height: 4),
+            InkWell(
+              onTap: () => TabScope.maybeOf(c)?.go(4),
+              child: Row(children: [
+                const Icon(Icons.location_on, size: 20),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(adresse, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                ),
+                const Icon(Icons.keyboard_arrow_down, size: 20),
+              ]),
+            ),
+          ]),
+        ),
+        _BoutonRond(
+          icon: Icons.notifications_none,
+          pastille: connecte,
+          onTap: () => Navigator.push(
+            c,
+            MaterialPageRoute(builder: (_) => connecte ? const NotificationsScreen() : const LoginScreen()),
+          ),
+        ),
+      ]);
+}
+
+/// Bouton rond blanc bordé (cloche, retour, favori…).
+class _BoutonRond extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool pastille;
+  final Color? couleur;
+  final double taille;
+  const _BoutonRond({required this.icon, required this.onTap, this.pastille = false, this.couleur, this.taille = 52});
+
+  @override
+  Widget build(BuildContext c) => Material(
+        color: Colors.white,
+        shape: const CircleBorder(side: BorderSide(color: kBord)),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: taille,
+            height: taille,
+            child: Stack(alignment: Alignment.center, children: [
+              Icon(icon, size: taille * .46, color: couleur ?? Colors.black87),
+              if (pastille)
+                Positioned(
+                  top: taille * .22,
+                  right: taille * .24,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(color: Colors.red, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
                   ),
                 ),
-                if (page < last)
-                  SliverToBoxAdapter(
-                    child: Center(child: TextButton(onPressed: loading ? null : () { page++; load(); }, child: const Text('Voir plus'))),
-                  ),
-              ],
             ]),
           ),
         ),
+      );
+}
+
+// ---------- Recherche en pilule + bouton filtres ----------
+class _BarreRecherche extends StatelessWidget {
+  final TextEditingController ctrl;
+  final VoidCallback onRecherche, onFiltre;
+  final ValueChanged<String> onTri;
+  const _BarreRecherche({required this.ctrl, required this.onRecherche, required this.onFiltre, required this.onTri});
+
+  @override
+  Widget build(BuildContext c) {
+    const bord = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(30)), borderSide: BorderSide(color: kBord));
+    return Row(children: [
+      Expanded(
+        child: TextField(
+          controller: ctrl,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => onRecherche(),
+          decoration: InputDecoration(
+            hintText: 'Que voulez-vous acheter ?',
+            hintStyle: const TextStyle(color: kGris, fontSize: 15),
+            prefixIcon: const Padding(padding: EdgeInsets.only(left: 14, right: 6), child: Icon(Icons.search, size: 24, color: Colors.black87)),
+            contentPadding: const EdgeInsets.symmetric(vertical: 16),
+            border: bord,
+            enabledBorder: bord,
+            focusedBorder: bord.copyWith(borderSide: const BorderSide(color: kVert, width: 1.5)),
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      PopupMenuButton<String>(
+        tooltip: 'Trier et filtrer',
+        onSelected: (v) => v == 'prix' ? onFiltre() : onTri(v),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'recent', child: Text('Plus récents')),
+          PopupMenuItem(value: 'prix_asc', child: Text('Prix croissant')),
+          PopupMenuItem(value: 'prix_desc', child: Text('Prix décroissant')),
+          PopupMenuItem(value: 'nom', child: Text('Nom A-Z')),
+          PopupMenuDivider(),
+          PopupMenuItem(value: 'prix', child: Text('Filtrer par prix…')),
+        ],
+        child: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: kBord)),
+          child: const Icon(Icons.tune, size: 24),
+        ),
+      ),
+    ]);
+  }
+}
+
+// ---------- Carte « codes promo / paniers » avec la bande verte ----------
+class _CartePromo extends StatelessWidget {
+  const _CartePromo();
+
+  @override
+  Widget build(BuildContext c) {
+    Widget moitie(IconData icon, Color couleur, String titre, String sous, VoidCallback onTap) => Expanded(
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              child: Row(children: [
+                Icon(icon, size: 30, color: couleur),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(titre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 3),
+                    Text(sous, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: kGris)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        );
+    void versPanier() {
+      TabScope.maybeOf(c)?.go(3);
+      snack(c, 'Saisissez votre code promo au moment de valider la commande.');
+    }
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kBord),
+      ),
+      child: Column(children: [
+        IntrinsicHeight(
+          child: Row(children: [
+            moitie(Icons.confirmation_number, const Color(0xFFE53935), 'Codes promo', 'À saisir au paiement', versPanier),
+            const VerticalDivider(width: 1, indent: 14, endIndent: 14, color: kBord),
+            moitie(Icons.workspace_premium, const Color(0xFFF5B400), 'Paniers', 'Packs à prix réduit',
+                () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PacksTab()))),
+          ]),
+        ),
+        Material(
+          color: kVert,
+          child: InkWell(
+            onTap: versPanier,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Row(children: [
+                CircleAvatar(radius: 12, backgroundColor: Colors.white, child: Icon(Icons.percent, size: 15, color: kVert)),
+                SizedBox(width: 12),
+                Expanded(child: Text('Un code promo ? Touchez ici', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500))),
+                Icon(Icons.chevron_right, color: Colors.white),
+              ]),
+            ),
+          ),
+        ),
       ]),
+    );
+  }
+}
+
+// ---------- Catégorie : tuile carrée blanche, nom en dessous ----------
+class _TuileCategorie extends StatelessWidget {
+  final String nom;
+  final String? image;
+  final bool choisi;
+  final VoidCallback onTap;
+  const _TuileCategorie({required this.nom, required this.image, required this.choisi, required this.onTap});
+
+  @override
+  Widget build(BuildContext c) => GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 84,
+          child: Column(children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 68,
+              height: 68,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: choisi ? kVert : kBord, width: choisi ? 2 : 1),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: image == null
+                    ? const ColoredBox(color: kVertClair, child: Center(child: Icon(Icons.apps, color: kVert, size: 28)))
+                    : Image.asset(image!, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, _, _) => const Icon(Icons.eco, color: kVert)),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Text(
+              nom,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, fontWeight: choisi ? FontWeight.w700 : FontWeight.w500, color: choisi ? kVert : Colors.black87),
+            ),
+          ]),
+        ),
+      );
+}
+
+// ---------- Carrousel vidéo (haut du catalogue) ----------
+// Les vidéos sont intégrées à l'app : elles démarrent tout de suite, même sans internet.
+// Une seule vidéo est décodée à la fois ; à la fin d'une vidéo, on glisse vers la suivante.
+// Pour ajouter une vidéo : la mettre dans assets/video/ (avec son image .jpg) et l'ajouter ici.
+class _Diapo {
+  final String video, affiche, surtitre, titre, texte;
+  const _Diapo(this.video, this.affiche, this.surtitre, this.titre, this.texte);
+}
+
+const _diapos = [
+  _Diapo('assets/video/produits_1.mp4', 'assets/video/produits_1.jpg', 'PRODUITS FRAIS', 'Du champ\nà votre table', 'Récoltés en province, livrés en ville'),
+  _Diapo('assets/video/produits_2.mp4', 'assets/video/produits_2.jpg', 'PRODUCTEURS LOCAUX', 'Le goût\ndu terroir', 'Achetez directement aux agriculteurs'),
+  _Diapo('assets/video/produits_3.mp4', 'assets/video/produits_3.jpg', 'LIVRAISON RAPIDE', 'Le marché\nchez vous', 'Payez par Mobile Money ou à la livraison'),
+];
+
+class _CarrouselVideo extends StatefulWidget {
+  const _CarrouselVideo();
+  @override
+  State<_CarrouselVideo> createState() => _CarrouselVideoState();
+}
+
+class _CarrouselVideoState extends State<_CarrouselVideo> with WidgetsBindingObserver {
+  final _pages = PageController(viewportFraction: .9);
+  int _page = 0;
+  VideoPlayerController? _video;
+  bool _finie = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _charger(0);
+  }
+
+  Future<void> _charger(int i) async {
+    final ancienne = _video;
+    _video = null;
+    _finie = false;
+    await ancienne?.dispose();
+    final v = VideoPlayerController.asset(_diapos[i].video, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    _video = v;
+    try {
+      await v.initialize();
+    } catch (_) {
+      return; // l'affiche reste visible
+    }
+    if (!mounted || _video != v) return;
+    await v.setVolume(0);
+    await v.setLooping(_diapos.length == 1);
+    v.addListener(_surProgression);
+    await v.play();
+    if (mounted) setState(() {});
+  }
+
+  void _surProgression() {
+    final v = _video;
+    if (v == null || _finie || !v.value.isInitialized) return;
+    final d = v.value.duration;
+    if (d > Duration.zero && v.value.position >= d - const Duration(milliseconds: 250)) {
+      _finie = true;
+      if (_pages.hasClients) {
+        _pages.animateToPage((_page + 1) % _diapos.length, duration: const Duration(milliseconds: 600), curve: Curves.easeInOutCubic);
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState etat) {
+    if (etat == AppLifecycleState.resumed) {
+      _video?.play();
+    } else {
+      _video?.pause();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _video?.dispose();
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    return Column(children: [
+      AspectRatio(
+        aspectRatio: 1.75,
+        child: PageView.builder(
+          controller: _pages,
+          itemCount: _diapos.length,
+          onPageChanged: (i) {
+            setState(() => _page = i);
+            _charger(i);
+          },
+          itemBuilder: (_, i) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: _carte(_diapos[i], i == _page ? _video : null),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      // Points : celui de la vidéo en cours s'allonge
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var i = 0; i < _diapos.length; i++)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: i == _page ? 22 : 7,
+              height: 7,
+              decoration: BoxDecoration(color: i == _page ? kVert : kBord, borderRadius: BorderRadius.circular(4)),
+            ),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _carte(_Diapo d, VideoPlayerController? v) {
+    final prete = v != null && v.value.isInitialized;
+    return GestureDetector(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PacksTab())),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(fit: StackFit.expand, children: [
+          // Affiche (première image) puis la vidéo par-dessus dès qu'elle est prête
+          Image.asset(d.affiche, fit: BoxFit.cover),
+          if (prete)
+            FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v)),
+            ),
+          // Voile sombre à gauche pour que le texte reste lisible, même sur fond clair
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [Color(0xCC062E06), Color(0x66062E06), Color(0x00062E06)],
+                stops: [0, .45, .8],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: const Color(0xFFFFC928), borderRadius: BorderRadius.circular(6)),
+                child: Text(d.surtitre, style: const TextStyle(color: Color(0xFF1B1B1B), fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: .6)),
+              ),
+              const SizedBox(height: 8),
+              Text(d.titre, style: const TextStyle(color: Colors.white, fontSize: 23, height: 1.08, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(d.texte, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(30)),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('Commander', style: TextStyle(color: kVertFonce, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  SizedBox(width: 6),
+                  CircleAvatar(radius: 10, backgroundColor: kVert, child: Icon(Icons.arrow_forward, size: 13, color: Colors.white)),
+                ]),
+              ),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -226,7 +688,9 @@ class ModeleProduit extends StatefulWidget {
   final Duration duree;
   /// Petite ombre posée au sol sous le produit.
   final bool ombre;
-  const ModeleProduit(this.p, {super.key, this.duree = const Duration(milliseconds: 3600), this.ombre = true});
+  /// false : produit immobile (liste du catalogue). L'animation reste sur la page détail.
+  final bool anime;
+  const ModeleProduit(this.p, {super.key, this.duree = const Duration(milliseconds: 3600), this.ombre = true, this.anime = true});
   @override
   State<ModeleProduit> createState() => _ModeleState();
 }
@@ -240,7 +704,7 @@ class _ModeleState extends State<ModeleProduit> with SingleTickerProviderStateMi
     // Phase différente pour chaque produit : ils ne flottent pas tous en même temps.
     final phase = ('${widget.p['id']}'.hashCode.abs() % 1000) / 1000;
     _flot = AnimationController(vsync: this, duration: widget.duree)..value = phase;
-    _flot.repeat();
+    if (widget.anime) _flot.repeat();
   }
 
   @override
@@ -259,12 +723,14 @@ class _ModeleState extends State<ModeleProduit> with SingleTickerProviderStateMi
           ),
         );
 
-  Widget _reseau(String url, BoxFit fit, {Widget Function()? erreur}) => Image.network(
-        url,
+  // Image gardée sur le téléphone après le premier téléchargement : plus besoin de la redemander.
+  // memCacheWidth : décodée à la taille affichée, pas en pleine résolution (mémoire, fluidité).
+  Widget _reseau(String url, BoxFit fit, {Widget Function()? erreur}) => CachedNetworkImage(
+        imageUrl: url,
         fit: fit,
-        frameBuilder: (_, enfant, frame, sync) =>
-            AnimatedOpacity(opacity: frame == null && !sync ? 0 : 1, duration: const Duration(milliseconds: 300), child: enfant),
-        errorBuilder: (_, _, _) => erreur?.call() ?? const Center(child: Icon(Icons.eco, size: 48)),
+        memCacheWidth: 500,
+        fadeInDuration: const Duration(milliseconds: 250),
+        errorWidget: (_, _, _) => erreur?.call() ?? const Center(child: Icon(Icons.eco, size: 48)),
       );
 
   @override
@@ -272,6 +738,10 @@ class _ModeleState extends State<ModeleProduit> with SingleTickerProviderStateMi
     final modele = widget.p['photo_modele_url'] as String?;
     final photo = widget.p['photo_url'] as String?;
     final Widget image = modele != null ? _reseau(modele, BoxFit.contain, erreur: () => _repli(photo)) : _repli(photo);
+    // Catalogue : produit posé, sans animation.
+    if (!widget.anime) {
+      return Padding(padding: const EdgeInsets.only(bottom: 6), child: image);
+    }
     // Respecte le réglage « réduire les animations » du système.
     final immobile = MediaQuery.of(c).disableAnimations;
     return RepaintBoundary(
@@ -337,16 +807,86 @@ void ouvrirProduit(BuildContext c, Map<String, dynamic> p) => Navigator.push(
 class ProduitCard extends StatelessWidget {
   final Map<String, dynamic> p;
   const ProduitCard(this.p, {super.key});
+
   @override
-  Widget build(BuildContext c) => Semantics(
-        button: true,
-        label: '${p['nom']}',
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+  Widget build(BuildContext c) {
+    final fav = c.watch<Favs>().has(p['id']);
+    final aOptions = L(p['options']).isNotEmpty;
+    return Semantics(
+      button: true,
+      label: '${p['nom']}',
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: kBord)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
           onTap: () => ouvrirProduit(c, p),
-          child: Padding(padding: const EdgeInsets.all(10), child: ModeleProduit(p)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // Image du produit sur fond clair
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: const Color(0xFFF1F3F1), borderRadius: BorderRadius.circular(14)),
+                child: Stack(children: [
+                  Positioned.fill(
+                    child: Padding(padding: const EdgeInsets.all(10), child: ModeleProduit(p, anime: false, ombre: false)),
+                  ),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: GestureDetector(
+                      onTap: () => c.read<Favs>().toggle(c, p),
+                      child: CircleAvatar(
+                        radius: 15,
+                        backgroundColor: Colors.white,
+                        child: Icon(fav ? Icons.favorite : Icons.favorite_border, size: 17, color: fav ? Colors.red : Colors.black87),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 8, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${p['nom']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text('${M(p['producteur'])['nom_exploitation'] ?? p['unite'] ?? ''}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kGris)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: fcfa(p['prix_unitaire']), style: const TextStyle(fontWeight: FontWeight.w800, color: kVert, fontSize: 14)),
+                        TextSpan(text: ' / ${p['unite']}', style: const TextStyle(fontSize: 11, color: kGris)),
+                      ]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  // Ajout rapide (les produits à options passent par la page détail)
+                  Material(
+                    color: kVert,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        if (aOptions) return ouvrirProduit(c, p);
+                        c.read<Cart>().add(p, 1);
+                        snack(c, '${p['nom']} ajouté au panier');
+                      },
+                      child: const SizedBox(width: 30, height: 30, child: Icon(Icons.add, color: Colors.white, size: 20)),
+                    ),
+                  ),
+                ]),
+              ]),
+            ),
+          ]),
         ),
-      );
+      ),
+    );
+  }
 }
 
 // ---------- Images des catégories (fichiers dans assets/images/categories/) ----------
@@ -370,191 +910,6 @@ String? imageCategorie(String libelle) {
 }
 
 // ---------- Bannière qui défile automatiquement ----------
-class _BanniereCategories extends StatefulWidget {
-  final List<Map<String, dynamic>> cats;
-  final void Function(String id) onChoisir;
-  const _BanniereCategories({required this.cats, required this.onChoisir});
-  @override
-  State<_BanniereCategories> createState() => _BanniereState();
-}
-
-class _BanniereState extends State<_BanniereCategories> {
-  final ctrl = PageController(viewportFraction: 0.9);
-  Timer? t;
-  int page = 0;
-
-  List<Map<String, dynamic>> get slides => widget.cats.where((k) => imageCategorie('${k['libelle']}') != null).toList();
-
-  @override
-  void initState() {
-    super.initState();
-    // Toutes les 4 secondes, on passe à l'image suivante
-    t = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!ctrl.hasClients || slides.isEmpty) return;
-      ctrl.animateToPage((page + 1) % slides.length, duration: const Duration(milliseconds: 700), curve: Curves.easeInOutCubic);
-    });
-  }
-
-  @override
-  void dispose() {
-    t?.cancel();
-    ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext c) {
-    final s = slides;
-    if (s.isEmpty) return const SizedBox.shrink();
-    final couleur = Theme.of(c).colorScheme;
-    return Column(children: [
-      const SizedBox(height: 8),
-      SizedBox(
-        height: 180,
-        child: PageView.builder(
-          controller: ctrl,
-          itemCount: s.length,
-          onPageChanged: (i) => setState(() => page = i),
-          itemBuilder: (c, i) => AnimatedBuilder(
-            animation: ctrl,
-            // Les images sur les côtés sont un peu plus petites
-            builder: (c, enfant) {
-              final pos = ctrl.position.haveDimensions ? (ctrl.page ?? 0) : page.toDouble();
-              final d = (pos - i).abs().clamp(0.0, 1.0);
-              return Transform.scale(scale: 1 - d * 0.08, child: enfant);
-            },
-            child: _Diapo(
-              nom: '${s[i]['libelle']}',
-              image: imageCategorie('${s[i]['libelle']}')!,
-              actif: i == page,
-              onTap: () => widget.onChoisir('${s[i]['id']}'),
-            ),
-          ),
-        ),
-      ),
-      const SizedBox(height: 10),
-      // Petits points sous la bannière
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        for (var i = 0; i < s.length; i++)
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            height: 8,
-            width: i == page ? 22 : 8,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(4),
-              color: i == page ? couleur.primary : couleur.outlineVariant,
-            ),
-          ),
-      ]),
-    ]);
-  }
-}
-
-class _Diapo extends StatelessWidget {
-  final String nom, image;
-  final bool actif;
-  final VoidCallback onTap;
-  const _Diapo({required this.nom, required this.image, required this.actif, required this.onTap});
-
-  @override
-  Widget build(BuildContext c) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: GestureDetector(
-          onTap: onTap,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: Stack(fit: StackFit.expand, children: [
-              // L'image zoome doucement quand elle est affichée
-              AnimatedScale(
-                scale: actif ? 1.12 : 1.0,
-                duration: const Duration(seconds: 4),
-                curve: Curves.easeOut,
-                child: Image.asset(image, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Center(child: Icon(Icons.eco, size: 48))),
-              ),
-              // Voile sombre en bas pour lire le texte
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xAA000000)]),
-                ),
-              ),
-              Positioned(
-                left: 18,
-                right: 18,
-                bottom: 16,
-                child: AnimatedSlide(
-                  offset: actif ? Offset.zero : const Offset(0, 0.4),
-                  duration: const Duration(milliseconds: 600),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedOpacity(
-                    opacity: actif ? 1 : 0,
-                    duration: const Duration(milliseconds: 600),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(nom, style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 24, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 4),
-                      const Text('Découvrir  →', style: TextStyle(color: Color(0xFFFFFFFF), fontSize: 14)),
-                    ]),
-                  ),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      );
-}
-
-// ---------- Catégorie en rond (s'agrandit quand on la choisit) ----------
-class _RondCategorie extends StatelessWidget {
-  final String nom;
-  final String? image;
-  final bool choisi;
-  final VoidCallback onTap;
-  const _RondCategorie({required this.nom, required this.image, required this.choisi, required this.onTap});
-
-  @override
-  Widget build(BuildContext c) {
-    final couleur = Theme.of(c).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 84,
-        child: Column(children: [
-          AnimatedScale(
-            scale: choisi ? 1.1 : 1.0,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOutBack,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: choisi ? couleur.primary : couleur.outlineVariant, width: choisi ? 2.5 : 1),
-              ),
-              child: ClipOval(
-                child: SizedBox(
-                  width: 60,
-                  height: 60,
-                  child: image == null
-                      ? ColoredBox(color: couleur.surfaceContainerHighest, child: const Icon(Icons.apps, size: 28))
-                      : Image.asset(image!, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.eco)),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            nom,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, fontWeight: choisi ? FontWeight.bold : FontWeight.normal),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
 // ---------- Les produits apparaissent en glissant vers le haut ----------
 class _Apparition extends StatelessWidget {
   final int index;
@@ -578,7 +933,6 @@ class ProduitDetail extends StatefulWidget {
 }
 
 class _PDState extends State<ProduitDetail> {
-  static const orange = Color(0xFFF26B1D);
   int q = 1;
   Map<String, dynamic>? sel;
   @override
@@ -593,114 +947,245 @@ class _PDState extends State<ProduitDetail> {
     final p = widget.p, pr = M(p['producteur']), opts = L(p['options']);
     final prix = sel != null ? n(sel!['prix_unitaire']) : n(p['prix_unitaire']);
     final fav = c.watch<Favs>().has(p['id']);
-    final connecte = c.watch<Auth>().user != null;
+    final stock = n(p['stock']);
+    void boutique() => Navigator.push(c, MaterialPageRoute(builder: (_) => BoutiqueProducteur(pr['id'])));
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(icon: Icon(fav ? Icons.favorite : Icons.favorite_border), tooltip: 'Favori', onPressed: () => c.read<Favs>().toggle(c, p)),
-        ],
-      ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFFF8B3D), orange]),
-        ),
-        child: Column(children: [
-          // Le modèle, en grand, sur le fond orange
-          Expanded(
-            flex: 5,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(36, 56, 36, 12),
-                child: ModeleProduit(p, duree: const Duration(milliseconds: 4500)),
-              ),
-            ),
-          ),
-          // Les informations : visibles seulement ici, sur la courbe blanche
-          Expanded(
-            flex: 6,
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: Theme.of(c).colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.elliptical(260, 44)),
-              ),
-              child: Column(children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 30, 20, 8),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${p['nom']}', style: Theme.of(c).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 2),
-                      Text('${fcfa(prix)} / ${p['unite']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: orange)),
-                      const SizedBox(height: 8),
-                      Wrap(spacing: 8, children: [Chip(label: Text('${M(p['categorie'])['libelle'] ?? ''}')), Chip(label: Text('${p['stock']} ${p['unite']} en stock'))]),
-                      if (opts.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        const Text('Choisissez une option', style: TextStyle(fontWeight: FontWeight.bold)),
-                        Wrap(spacing: 8, children: [
-                          for (final o in opts)
-                            ChoiceChip(
-                              label: Text('${o['libelle']} • ${fcfa(o['prix_unitaire'])}'),
-                              selected: sel != null && sel!['id'] == o['id'],
-                              onSelected: (_) => setState(() => sel = o),
-                            ),
-                        ]),
-                      ],
-                      const Divider(),
-                      // La boutique du producteur est réservée aux utilisateurs connectés.
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.agriculture),
-                        title: Text('${pr['nom_exploitation'] ?? ''}'),
-                        subtitle: Text(connecte
-                            ? '${pr['localisation'] ?? ''}\nVoir la boutique du producteur'
-                            : '${pr['localisation'] ?? ''}\nConnectez-vous pour voir sa boutique'),
-                        isThreeLine: true,
-                        trailing: Icon(connecte ? Icons.chevron_right : Icons.lock_outline),
-                        onTap: () => connecte
-                            ? Navigator.push(c, MaterialPageRoute(builder: (_) => BoutiqueProducteur(pr['id'])))
-                            : demanderCompte(c, 'Créez un compte ou connectez-vous pour découvrir la boutique de ${pr['nom_exploitation'] ?? 'ce producteur'} et tous ses produits.'),
-                      ),
-                      if ('${p['description'] ?? ''}'.isNotEmpty) ...[const Text('Description', style: TextStyle(fontWeight: FontWeight.bold)), Text('${p['description']}')],
-                    ]),
-                  ),
+      backgroundColor: Colors.white,
+      body: Column(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // ---------- Grande image sur fond gris arrondi ----------
+              Container(
+                height: MediaQuery.sizeOf(c).height * .44,
+                decoration: const BoxDecoration(
+                  color: Color(0xFFE9ECEB),
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(34)),
                 ),
-                // Quantité + panier : toujours accessibles en bas
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Row(children: [
-                      IconButton.outlined(onPressed: q > 1 ? () => setState(() => q--) : null, icon: const Icon(Icons.remove)),
-                      Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text('$q', style: const TextStyle(fontSize: 18))),
-                      IconButton.outlined(onPressed: q < n(p['stock']) ? () => setState(() => q++) : null, icon: const Icon(Icons.add)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: orange, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(48)),
-                          icon: const Icon(Icons.add_shopping_cart),
-                          label: Text('Ajouter • ${fcfa(prix * q)}'),
-                          onPressed: () {
-                            c.read<Cart>().add(p, q, option: sel);
-                            snack(c, 'Ajouté au panier');
-                          },
+                child: SafeArea(
+                  bottom: false,
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(44, 70, 44, 26),
+                        child: ModeleProduit(p, duree: const Duration(milliseconds: 4500)),
+                      ),
+                    ),
+                    Positioned(
+                      left: 18,
+                      top: 10,
+                      child: _BoutonRond(icon: Icons.arrow_back_ios_new, taille: 48, onTap: () => Navigator.maybePop(c)),
+                    ),
+                    Positioned(
+                      right: 18,
+                      top: 10,
+                      child: _BoutonRond(
+                        icon: fav ? Icons.favorite : Icons.favorite_border,
+                        couleur: fav ? Colors.red : null,
+                        taille: 48,
+                        onTap: () => c.read<Favs>().toggle(c, p),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // Nom + prix
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: Text('${p['nom']}', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.15)),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text(fcfa(prix), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                      Text('par ${sel?['libelle'] ?? p['unite']}', style: const TextStyle(fontSize: 12, color: kGris)),
+                    ]),
+                  ]),
+                  const SizedBox(height: 10),
+                  // Producteur • localisation
+                  InkWell(
+                    onTap: boutique,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(children: [
+                        const Icon(Icons.storefront_outlined, size: 18, color: kGris),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text('${pr['nom_exploitation'] ?? ''}',
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: kGris)),
+                        ),
+                        if ('${pr['localisation'] ?? ''}'.isNotEmpty) ...[
+                          const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('•', style: TextStyle(color: kGris))),
+                          const Icon(Icons.location_on, size: 16, color: Color(0xFFF5B400)),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text('${pr['localisation']}',
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: kGris)),
+                          ),
+                        ],
+                        const Icon(Icons.chevron_right, size: 18, color: kGris),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Pastilles vertes
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    if ('${M(p['categorie'])['libelle'] ?? ''}'.isNotEmpty) _Pastille('${M(p['categorie'])['libelle']}'),
+                    _Pastille('${p['stock']} ${p['unite']} en stock'),
+                    const _Pastille('Livraison à domicile'),
+                  ]),
+                  const SizedBox(height: 16),
+                  _AvisProduit(p['id']),
+                  if ('${p['description'] ?? ''}'.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    const Text('Description', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    _DescriptionDepliable('${p['description']}'),
+                  ],
+                  if (opts.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    const Text('Options', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 10, runSpacing: 10, children: [
+                      for (final o in opts)
+                        _OptionPilule(
+                          texte: '${o['libelle']} · ${fcfa(o['prix_unitaire'])}',
+                          choisi: sel != null && sel!['id'] == o['id'],
+                          onTap: () => setState(() => sel = o),
+                        ),
+                    ]),
+                  ],
+                ]),
+              ),
+            ]),
+          ),
+        ),
+        // ---------- Barre du bas : quantité + ajout au panier ----------
+        Container(
+          decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: kBord))),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+              child: Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: const ShapeDecoration(color: kFond, shape: StadiumBorder()),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    _BoutonQte(icon: Icons.remove, clair: true, onTap: q > 1 ? () => setState(() => q--) : null),
+                    SizedBox(width: 36, child: Text('$q', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+                    _BoutonQte(icon: Icons.add, onTap: q < stock ? () => setState(() => q++) : null),
+                  ]),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: SizedBox(
+                    height: 56,
+                    child: FilledButton(
+                      onPressed: stock <= 0
+                          ? null
+                          : () {
+                              c.read<Cart>().add(p, q, option: sel);
+                              snack(c, 'Ajouté au panier');
+                            },
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          stock <= 0 ? 'Rupture de stock' : 'Ajouter au panier (${fcfa(prix * q)})',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                         ),
                       ),
-                    ]),
+                    ),
                   ),
                 ),
               ]),
             ),
           ),
-        ]),
-      ),
+        ),
+      ]),
     );
+  }
+}
+
+class _Pastille extends StatelessWidget {
+  final String texte;
+  const _Pastille(this.texte);
+  @override
+  Widget build(BuildContext c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(color: kVertClair, borderRadius: BorderRadius.circular(10)),
+        child: Text(texte, style: const TextStyle(color: kVert, fontSize: 13, fontWeight: FontWeight.w500)),
+      );
+}
+
+class _OptionPilule extends StatelessWidget {
+  final String texte;
+  final bool choisi;
+  final VoidCallback onTap;
+  const _OptionPilule({required this.texte, required this.choisi, required this.onTap});
+  @override
+  Widget build(BuildContext c) => Material(
+        color: choisi ? kVertClair : Colors.white,
+        shape: StadiumBorder(side: BorderSide(color: choisi ? kVert : kBord, width: choisi ? 1.6 : 1)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Text(texte,
+                style: TextStyle(fontSize: 15, color: choisi ? kVert : Colors.black87, fontWeight: choisi ? FontWeight.w600 : FontWeight.w400)),
+          ),
+        ),
+      );
+}
+
+/// Bouton rond de quantité : « − » vert clair, « + » vert plein, gris quand inactif.
+class _BoutonQte extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool clair;
+  const _BoutonQte({required this.icon, required this.onTap, this.clair = false});
+  @override
+  Widget build(BuildContext c) => Material(
+        color: onTap == null ? const Color(0xFFE2E5E2) : (clair ? const Color(0xFFCDEBCB) : kVert),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 42, height: 42, child: Icon(icon, size: 22, color: Colors.white)),
+        ),
+      );
+}
+
+/// Description coupée à 3 lignes, avec « Lire plus » en vert.
+class _DescriptionDepliable extends StatefulWidget {
+  final String texte;
+  const _DescriptionDepliable(this.texte);
+  @override
+  State<_DescriptionDepliable> createState() => _DDState();
+}
+
+class _DDState extends State<_DescriptionDepliable> {
+  bool ouvert = false;
+  @override
+  Widget build(BuildContext c) {
+    const style = TextStyle(fontSize: 15.5, color: kGris, height: 1.45);
+    final long = widget.texte.length > 140;
+    final coupe = long && !ouvert;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(widget.texte, style: style, maxLines: coupe ? 3 : null, overflow: coupe ? TextOverflow.ellipsis : null),
+      if (long)
+        GestureDetector(
+          onTap: () => setState(() => ouvert = !ouvert),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(ouvert ? 'Réduire' : 'Lire plus', style: const TextStyle(color: kVert, fontSize: 15.5, fontWeight: FontWeight.w600)),
+          ),
+        ),
+    ]);
   }
 }
 
@@ -909,7 +1394,7 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginState extends State<LoginScreen> {
-  static const _vert = Color(0xFF2E7D32);
+  static const _vert = kVert;
   final id = TextEditingController(), pw = TextEditingController();
   bool busy = false, cache = true;
 
@@ -987,7 +1472,16 @@ class _LoginState extends State<LoginScreen> {
             icon: Icon(cache ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: compact ? 20 : 24),
             onPressed: () => setState(() => cache = !cache),
           )),
-      const SizedBox(height: 6),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          onPressed: () async {
+            final identifiant = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => MotDePasseOublie(identifiant: id.text.trim())));
+            if (identifiant != null && mounted) setState(() => id.text = identifiant);
+          },
+          child: const Text('Mot de passe oublié ?'),
+        ),
+      ),
       SizedBox(
         width: double.infinity,
         height: compact ? 46 : 52,
@@ -1029,6 +1523,7 @@ class _LoginState extends State<LoginScreen> {
           SizedBox(width: 8),
           Text('Produits Vivriers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         ]),
+        actions: [IconButton(tooltip: 'Adresse du serveur', icon: const Icon(Icons.dns_outlined), onPressed: () => reglerServeur(c))],
       ),
       body: SafeArea(
         child: Center(
@@ -1196,7 +1691,7 @@ class _CheckoutState extends State<Checkout> {
           decoration: const InputDecoration(labelText: 'Zone / Quartier de livraison'),
           items: [
             for (final z in zones)
-              DropdownMenuItem(value: '${z['id']}', child: Text('${z['nom']} (${fcfa(n(z['frais']))})'))
+              DropdownMenuItem(value: '${z['id']}', child: Text('${z['nom']} (${fcfa(n(z['frais']))}${z['delai_heures'] != null ? ' · ~${z['delai_heures']} h' : ''})'))
           ],
           onChanged: (v) {
             setState(() => zone = v);
@@ -1295,7 +1790,37 @@ class ClientCmd extends StatelessWidget {
   @override
   Widget build(BuildContext c) => CmdDetail('/commandes/$id/suivi', 'Commande #$id', (x, d, re) {
         final s = d['statut'];
+        final remb = M(d['remboursement']);
+        final paye = ['ACCEPTE', 'REMBOURSE'].contains(M(d['paiement'])['statut']);
+        final codeLiv = '${d['code_livraison'] ?? ''}';
         return [
+          const BandeauVerification(),
+          if (codeLiv.isNotEmpty && ['PAYEE', 'EN_PREPARATION', 'PRETE_A_LIVRER', 'EN_LIVRAISON'].contains(s))
+            Card(
+              color: kVertClair,
+              child: ListTile(
+                leading: const Icon(Icons.pin, color: kVert),
+                title: Text('Code de livraison : $codeLiv', style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 2)),
+                subtitle: const Text('Donnez ce code au livreur uniquement quand vous avez reçu vos produits.'),
+              ),
+            ),
+          // Suivi du livreur sur la carte pendant la course
+          if (s == 'EN_LIVRAISON') CarteLivreur(d),
+          if (remb.isNotEmpty) CarteRemboursement(remb),
+          if (s == 'LIVREE')
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.star_outline),
+              label: const Text('Noter les produits, le producteur et le livreur'),
+              onPressed: () => Navigator.push(x, MaterialPageRoute(builder: (_) => NoterCommande(id))),
+            ),
+          if (paye) OutlinedButton.icon(icon: const Icon(Icons.picture_as_pdf_outlined), label: const Text('Télécharger le reçu (PDF)'), onPressed: () => ouvrirRecu(x, id)),
+          if (s != 'EN_ATTENTE_PAIEMENT' && s != 'ANNULEE') boutonDiscussion(x, id),
+          if (peutDemanderRemboursement(d))
+            OutlinedButton.icon(
+              icon: const Icon(Icons.report_problem_outlined),
+              label: const Text('Signaler un problème / être remboursé'),
+              onPressed: () => demanderRemboursement(x, id, re),
+            ),
           if (s == 'EN_ATTENTE_PAIEMENT') FilledButton.icon(icon: const Icon(Icons.payment), label: const Text('Payer maintenant'), onPressed: () => payer(x, re)),
           if (s == 'EN_ATTENTE_PAIEMENT' || s == 'PAYEE')
             TextButton.icon(
@@ -1347,6 +1872,8 @@ class BoutiqueProducteur extends StatelessWidget {
                           if ('${d['description'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 10), Text('${d['description']}')],
                           const SizedBox(height: 10),
                           Chip(avatar: const Icon(Icons.eco, size: 16), label: Text('${d['nb_produits']} produit(s) en ligne')),
+                          const SizedBox(height: 6),
+                          ResumeAvis(M(d['avis'])),
                         ]),
                       ),
                     ),
@@ -1366,5 +1893,23 @@ class BoutiqueProducteur extends StatelessWidget {
             );
           },
         ),
+      );
+}
+// ---------- Avis d'un produit (chargés à part pour ne pas ralentir la fiche) ----------
+class _AvisProduit extends StatelessWidget {
+  final dynamic id;
+  const _AvisProduit(this.id);
+  @override
+  Widget build(BuildContext c) => FutureBuilder<dynamic>(
+        future: Api.i.get('/produits/$id'),
+        builder: (_, s) {
+          final avis = M(M(s.data)['data'])['avis'];
+          if (avis == null) return const SizedBox.shrink();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Avis des clients', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            ResumeAvis(M(avis)),
+          ]);
+        },
       );
 }
