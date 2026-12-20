@@ -1680,6 +1680,7 @@ class _CheckoutState extends State<Checkout> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const BandeauVerification(),
               const Text('Récapitulatif', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               for (final i in cart.items) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text('${i['qty']} × ${i['nom']}${i['option_label'] != null ? ' (${i['option_label']})' : ''}'), trailing: Text(fcfa(n(i['prix']) * n(i['qty'])))),
               for (final p in cart.packs) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text('${p['qty']} × ${p['nom']} (pack)'), trailing: Text(fcfa(n(p['prix']) * n(p['qty'])))),

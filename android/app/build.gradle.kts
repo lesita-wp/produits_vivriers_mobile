@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.produits_vivriers_mobile"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // requis par flutter_local_notifications et androidx.core 1.19
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
