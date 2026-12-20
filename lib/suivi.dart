@@ -154,9 +154,9 @@ class BandeauPartage extends StatelessWidget {
         builder: (_, actif, _) {
           final ok = actif && SuiviLivreur.i.suit(id);
           return Card(
-            color: ok ? kVertClair : const Color(0xFFFFF3E0),
+            color: ok ? kVertClair : kAccentClair,
             child: ListTile(
-              leading: Icon(ok ? Icons.my_location : Icons.location_disabled, color: ok ? kVert : Colors.orange),
+              leading: Icon(ok ? Icons.my_location : Icons.location_disabled, color: ok ? kVert : kAccentFonce),
               title: Text(ok ? 'Position partagée avec le client' : 'Position non partagée'),
               subtitle: ok
                   ? ValueListenableBuilder<DateTime?>(
@@ -349,8 +349,8 @@ class CarteRemboursement extends StatelessWidget {
     final s = '${r['statut']}';
     final (couleur, icone, titre) = switch (s) {
       'ACCEPTE' => (kVert, Icons.check_circle, 'Remboursement accepté'),
-      'REFUSE' => (Colors.red, Icons.cancel, 'Remboursement refusé'),
-      _ => (Colors.orange, Icons.hourglass_top, 'Demande de remboursement en examen'),
+      'REFUSE' => (kRouge, Icons.cancel, 'Remboursement refusé'),
+      _ => (kAccentFonce, Icons.hourglass_top, 'Demande de remboursement en examen'),
     };
     return Card(
       child: Padding(
@@ -461,7 +461,7 @@ class _CarteAdminRemb extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
         child: Text(
-          'Commande #${cmd['id']} · ${nm(client)} → ${M(cmd['producteur'])['nom_exploitation'] ?? ''}',
+          '${nm(client)} → ${M(cmd['producteur'])['nom_exploitation'] ?? ''}',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ),

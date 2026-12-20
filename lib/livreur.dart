@@ -39,8 +39,8 @@ class Courses extends StatelessWidget {
                         for (final m in l)
                           Card(
                             child: ListTile(
-                              title: Text('Commande #${m['commande_id']}'),
-                              subtitle: Text('Client : ${nm(M(M(M(m['commande'])['client'])['user']))}\n${M(m['commande'])['adresse_livraison'] ?? ''}\n'
+                              title: Text('Livraison pour ${nm(M(M(M(m['commande'])['client'])['user']))}'),
+                              subtitle: Text('${M(m['commande'])['adresse_livraison'] ?? ''}\n'
                                   '${m['perissable'] == true ? '❄ Périssable · ' : ''}Gain : ${fcfa(m['gain_estime'])}'),
                               isThreeLine: true,
                               trailing: SChip('${m['statut']}'),
@@ -71,7 +71,7 @@ class LivDetail extends StatelessWidget {
   @override
   Widget build(BuildContext c) => CmdDetail(
         '/livreur/livraisons/$id',
-        'Course #$id',
+        'Détail de la course',
         pick: (d) => {...M(d['commande']), 'livraison': d},
         (x, d, re) {
           final s = d['statut'];
@@ -99,9 +99,9 @@ class LivDetail extends StatelessWidget {
             ),
             if (d['perissable'] == true)
               const Card(
-                color: Color(0xFFE3F2FD),
+                color: kVertClair,
                 child: ListTile(
-                  leading: Icon(Icons.ac_unit, color: Colors.blue),
+                  leading: Icon(Icons.ac_unit, color: kVert),
                   title: Text('Produits périssables'),
                   subtitle: Text('Gardez-les au frais (glacière) et livrez sans détour.'),
                 ),

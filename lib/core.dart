@@ -16,19 +16,24 @@ import 'echanges.dart';
 // Pour un vrai téléphone, on la donne à la compilation :
 //   flutter build apk --release --dart-define=API_URL=http://<IP-du-PC>:8000/api/v1
 // Chrome / Windows : --dart-define=API_URL=http://127.0.0.1:8000/api/v1
-const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'http://10.0.2.2:8000/api/v1');
+const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000/api/v1 ');
 
-/// Adresse actuelle de l'API. Modifiable dans l'appli (« Adresse du serveur ») :
-/// quand l'adresse du tunnel change, plus besoin de recompiler l'APK.
+/// Adresse actuelle de l'API. Elle est trouvée toute seule : le PC qui héberge l'API
+/// (script demarrer.ps1) publie l'adresse du tunnel sur ntfy.sh, et l'appli la lit ici.
+/// Aucun réglage à faire dans l'appli, même quand l'adresse du tunnel change.
 String baseUrl = apiParDefaut;
 
-/// À appeler au démarrage : reprend l'adresse enregistrée sur le téléphone, s'il y en a une.
+/// Canal ntfy.sh où le PC publie l'adresse du tunnel (doit être le même que dans demarrer.ps1).
+const canalAdresse = 'produits-vivriers-api-fe1378e63c15ff76';
+
+/// À appeler au démarrage : reprend la dernière adresse connue, puis va chercher la plus récente.
 Future<void> chargerAdresseApi() async {
   final s = (await SharedPreferences.getInstance()).getString('api_url');
   if (s != null && s.trim().isNotEmpty) baseUrl = s.trim();
+  await actualiserAdresseApi();
 }
 
-/// Nettoie ce que la personne a collé : espaces, « / » final, « /api/v1 » ajouté si oublié.
+/// Nettoie une adresse : espaces, « / » final, « /api/v1 » ajouté si absent.
 String normaliserAdresseApi(String brut) {
   var u = brut.trim();
   while (u.endsWith('/')) {
@@ -40,133 +45,311 @@ String normaliserAdresseApi(String brut) {
   return u;
 }
 
-/// Fenêtre « Adresse du serveur » : coller l'adresse du tunnel, la tester, l'enregistrer.
-Future<void> reglerServeur(BuildContext c) async {
-  final ctrl = TextEditingController(text: baseUrl);
-  String? etat;
-  bool test = false;
-  final enregistre = await showDialog<bool>(
-    context: c,
-    builder: (x) => StatefulBuilder(
-      builder: (x, maj) {
-        Future<bool> tester() async {
-          maj(() { test = true; etat = 'Test en cours…'; });
-          try {
-            final r = await http.get(Uri.parse('${normaliserAdresseApi(ctrl.text)}/categories')).timeout(const Duration(seconds: 25));
-            final ok = r.statusCode == 200 && r.body.contains('data');
-            maj(() => etat = ok ? '✅ Serveur joignable' : '❌ Le serveur répond mais pas comme prévu (code ${r.statusCode})');
-            return ok;
-          } catch (_) {
-            maj(() => etat = '❌ Serveur injoignable. Vérifiez le tunnel et le serveur Laravel.');
-            return false;
-          } finally {
-            maj(() => test = false);
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Adresse du serveur'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Collez l’adresse du tunnel (ex. https://xxxx.trycloudflare.com).', style: TextStyle(fontSize: 13)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: const InputDecoration(hintText: 'https://…/api/v1'),
-            ),
-            if (etat != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(etat!, style: const TextStyle(fontSize: 13))),
-          ]),
-          actions: [
-            TextButton(onPressed: () => ctrl.text = apiParDefaut, child: const Text('Par défaut')),
-            TextButton(onPressed: test ? null : tester, child: const Text('Tester')),
-            FilledButton(onPressed: test ? null : () => Navigator.pop(x, true), child: const Text('Enregistrer')),
-          ],
-        );
-      },
-    ),
-  );
-  if (enregistre != true) return;
-  final u = normaliserAdresseApi(ctrl.text);
-  if (u.isEmpty || u == baseUrl) return;
-  baseUrl = u;
-  await (await SharedPreferences.getInstance()).setString('api_url', u);
-  // Les données gardées en cache pointent vers l'ancienne adresse (images) : on repart de zéro.
-  await CacheApi.vider();
-  if (c.mounted) snack(c, 'Adresse enregistrée. Revenez à l’accueil pour recharger les produits.');
+/// Lit la dernière adresse publiée par le PC. Renvoie true si elle a changé.
+/// Seules les adresses https://….trycloudflare.com sont acceptées.
+Future<bool> actualiserAdresseApi() async {
+  try {
+    final r = await http
+        .get(Uri.parse('https://ntfy.sh/$canalAdresse/raw?poll=1&since=latest'))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) return false;
+    final lignes = r.body.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    if (lignes.isEmpty) return false;
+    final u = normaliserAdresseApi(lignes.last);
+    final hote = Uri.tryParse(u)?.host ?? '';
+    if (!u.startsWith('https://') || !hote.endsWith('.trycloudflare.com') || u == baseUrl) return false;
+    baseUrl = u;
+    await (await SharedPreferences.getInstance()).setString('api_url', u);
+    // Les données gardées en cache pointent vers l'ancienne adresse (images) : on repart de zéro.
+    await CacheApi.vider();
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
+
 final navKey = GlobalKey<NavigatorState>();
 
-// ---------- Charte graphique (vert, fond clair, cartes blanches arrondies) ----------
-const kVert = Color(0xFF0B8A0B);
-const kVertFonce = Color(0xFF066A06);
-const kVertClair = Color(0xFFE8F5E6);
-const kFond = Color(0xFFF7F8F7);
-const kBord = Color(0xFFE6E9E6);
-const kGris = Color(0xFF6B6F6B);
+/// Sur un grand écran (ordinateur), le contenu prend la largeur de l'écran jusqu'à 1100 px,
+/// centré : les grilles affichent plus de colonnes, sans que tout devienne géant.
+class FormatEcran extends StatelessWidget {
+  final Widget child;
+  const FormatEcran({super.key, required this.child});
+  static const largeurMax = 1100.0;
+
+  @override
+  Widget build(BuildContext c) {
+    final mq = MediaQuery.of(c);
+    if (mq.size.width <= largeurMax) return child;
+    return ColoredBox(
+      color: kFond,
+      child: Center(
+        child: SizedBox(
+          width: largeurMax,
+          child: MediaQuery(data: mq.copyWith(size: Size(largeurMax, mq.size.height)), child: child),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Charte graphique « Vivrier » ----------
+// Une seule couleur principale (vert feuille) pour tout ce qui se touche : boutons, onglets,
+// liens, sélections. Une couleur d'accent (mangue) réservée aux mises en avant : promos,
+// étoiles, pastilles. Fond clair légèrement vert, cartes blanches arrondies.
+// Couleurs du drapeau du Gabon : vert (forêt), jaune (soleil), bleu (mer).
+const kVert = Color(0xFF00613A); // vert forêt foncé // principal : boutons, sélection, barres de titre
+const kVertVif = Color(0xFF007A48);
+const kVertFonce = Color(0xFF004229); // prix, textes forts
+const kVertClair = Color(0xFFDCEBE2); // fonds de sélection
+const kAccent = Color(0xFFC99A00); // jaune foncé (moutarde) // jaune : promos, étoiles, pastilles, bouton filtres
+const kAccentFonce = Color(0xFF6B5200); // jaune lisible sur fond clair
+const kAccentClair = Color(0xFFF8ECC4);
+const kBleu = Color(0xFF1C4A8A); // bleu foncé // bleu : actions secondaires, liens
+const kBleuFonce = Color(0xFF12315C);
+const kBleuClair = Color(0xFFDDE5F1);
+const kRouge = Color(0xFFDC2626); // erreurs, suppressions, favoris
+const kRougeClair = Color(0xFFFDECEC);
+const kFond = Color(0xFFF4F7F2);
+const kBord = Color(0xFFE2E8E0);
+const kGris = Color(0xFF4B5750);
+const kSombre = Color(0xFF080D0A);
+const kFondImage = Color(0xFFEEF4EC);
+
+/// Dégradé de l'identité : en-têtes, barres de titre, grandes cartes.
+const kDegrade = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kVert, kVert, kBleu], stops: [0, .45, 1]);
+
+/// Ombre très légère commune aux cartes et boutons blancs.
+const kOmbre = [BoxShadow(color: Color(0x14102A33), blurRadius: 18, offset: Offset(0, 6))];
 
 ThemeData appTheme() {
-  final cs = ColorScheme.fromSeed(seedColor: kVert, primary: kVert, surface: Colors.white);
+  final cs = ColorScheme.fromSeed(
+    seedColor: kVert,
+    primary: kVert,
+    onPrimary: Colors.white,
+    primaryContainer: kVertClair,
+    onPrimaryContainer: kVertFonce,
+    secondary: kBleu,
+    onSecondary: Colors.white,
+    secondaryContainer: kBleuClair,
+    onSecondaryContainer: kBleuFonce,
+    tertiary: kAccent,
+    onTertiary: kSombre,
+    error: kRouge,
+    surface: Colors.white,
+    onSurface: kSombre,
+    surfaceContainerHighest: kFond,
+    outline: kBord,
+  );
   OutlineInputBorder bord(Color couleur, [double w = 1]) =>
-      OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: couleur, width: w));
+      OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: couleur, width: w));
   final base = ThemeData(useMaterial3: true, colorScheme: cs);
+  final texte = GoogleFonts.poppinsTextTheme(base.textTheme).apply(bodyColor: kSombre, displayColor: kSombre);
+  const forme = StadiumBorder();
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
-    // Police Poppins : ronde et moderne, pour toute l'appli
     fontFamily: GoogleFonts.poppins().fontFamily,
-    textTheme: GoogleFonts.poppinsTextTheme(base.textTheme),
+    textTheme: texte.copyWith(
+      titleLarge: texte.titleLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.2),
+      titleMedium: texte.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      bodySmall: texte.bodySmall?.copyWith(color: kGris),
+    ),
     scaffoldBackgroundColor: kFond,
+    canvasColor: kFond,
+    dividerTheme: const DividerThemeData(color: kBord, thickness: 1),
+    iconTheme: const IconThemeData(color: kSombre, size: 22),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+    }),
+    // Barre de titre verte, texte blanc : l'identité se voit sur chaque écran.
     appBarTheme: const AppBarTheme(
-      backgroundColor: kFond,
+      backgroundColor: kVert,
+      foregroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      scrolledUnderElevation: 0,
-      titleTextStyle: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: Colors.black87),
-      iconTheme: IconThemeData(color: Colors.black87),
+      scrolledUnderElevation: 2,
+      shadowColor: Color(0x33163A22),
+      centerTitle: true,
+      systemOverlayStyle: SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.light, statusBarBrightness: Brightness.dark),
+      titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white),
+      iconTheme: IconThemeData(color: Colors.white, size: 22),
+      actionsIconTheme: IconThemeData(color: Colors.white, size: 22),
+    ),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: Colors.white,
+      unselectedLabelColor: Color(0xCCFFFFFF),
+      indicatorColor: Colors.white,
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: Colors.transparent,
+      labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+      unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
     ),
     cardTheme: CardThemeData(
       color: Colors.white,
       surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: kBord)),
+      shadowColor: const Color(0x1F163A22),
+      elevation: 2,
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
+    listTileTheme: const ListTileThemeData(
+      iconColor: kVert,
+      titleTextStyle: TextStyle(color: kSombre, fontSize: 15, fontWeight: FontWeight.w600),
+      subtitleTextStyle: TextStyle(color: kGris, fontSize: 13),
+    ),
+    // Boutons : pilule verte pleine (action principale), contour vert (secondaire),
+    // pilule vert clair (action douce : « Voir tout », « Annuler », liens).
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: kVert,
         foregroundColor: Colors.white,
-        shape: const StadiumBorder(),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        disabledBackgroundColor: kBord,
+        disabledForegroundColor: kGris,
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        shape: forme,
+        elevation: 3,
+        shadowColor: const Color(0x5500613A),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, letterSpacing: .2),
       ),
     ),
-    outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(shape: const StadiumBorder(), foregroundColor: kVert)),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: kVert,
+        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 52),
+        shape: forme,
+        elevation: 3,
+        shadowColor: const Color(0x5515803D),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        shape: forme,
+        foregroundColor: kBleu,
+        backgroundColor: Colors.white,
+        minimumSize: const Size(0, 50),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        side: const BorderSide(color: kBleu, width: 1.4),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: kBleu,
+        backgroundColor: kBleuClair,
+        shape: forme,
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(highlightColor: kVertClair)),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: kVert,
+      foregroundColor: Colors.white,
+      elevation: 4,
+      shape: StadiumBorder(),
+      extendedTextStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? kVert : Colors.white),
+        foregroundColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? Colors.white : kSombre),
+        iconColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? Colors.white : kSombre),
+        side: const WidgetStatePropertyAll(BorderSide(color: kBord)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+      ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? Colors.white : kGris),
+      trackColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? kVert : kBord),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? kVert : Colors.white),
+      checkColor: const WidgetStatePropertyAll(Colors.white),
+      side: const BorderSide(color: kGris, width: 1.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+    ),
+    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((e) => e.contains(WidgetState.selected) ? kVert : kGris)),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
       border: bord(kBord),
       enabledBorder: bord(kBord),
-      focusedBorder: bord(kVert, 1.6),
+      focusedBorder: bord(kVert, 1.8),
+      errorBorder: bord(kRouge),
+      focusedErrorBorder: bord(kRouge, 1.8),
+      labelStyle: const TextStyle(color: kGris),
+      floatingLabelStyle: const TextStyle(color: kVert, fontWeight: FontWeight.w600),
+      hintStyle: const TextStyle(color: kGris),
+      prefixIconColor: kGris,
+      suffixIconColor: kGris,
     ),
     chipTheme: const ChipThemeData(
-      backgroundColor: kVertClair,
-      side: BorderSide.none,
+      backgroundColor: Colors.white,
+      selectedColor: kVert,
+      disabledColor: kBord,
+      checkmarkColor: Colors.white,
+      side: BorderSide(color: kBord),
       shape: StadiumBorder(),
-      labelStyle: TextStyle(color: kVert, fontWeight: FontWeight.w500),
+      labelStyle: TextStyle(color: kSombre, fontWeight: FontWeight.w600, fontSize: 13),
+      secondaryLabelStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+      iconTheme: IconThemeData(color: kVert, size: 18),
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: kSombre,
+      contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+      actionTextColor: kAccent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: kSombre),
+      contentTextStyle: const TextStyle(fontSize: 14.5, color: kSombre, height: 1.4),
+      iconColor: kVert,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      showDragHandle: true,
+      dragHandleColor: kBord,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      textStyle: const TextStyle(color: kSombre, fontSize: 14, fontWeight: FontWeight.w500),
+    ),
+    badgeTheme: const BadgeThemeData(backgroundColor: kAccent, textColor: kSombre, textStyle: TextStyle(fontWeight: FontWeight.w800, fontSize: 11)),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(color: kVert, linearTrackColor: kVertClair, circularTrackColor: Colors.transparent),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: Colors.transparent,
+      indicatorColor: kVertClair,
+      indicatorShape: const StadiumBorder(),
       elevation: 0,
-      height: 68,
+      height: 70,
       iconTheme: WidgetStateProperty.resolveWith(
-        (e) => IconThemeData(size: 26, color: e.contains(WidgetState.selected) ? kVert : const Color(0xFF3D403D)),
+        (e) => IconThemeData(size: 24, color: e.contains(WidgetState.selected) ? kVert : kGris),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (e) => TextStyle(
-          fontSize: 12.5,
+          fontSize: 12,
           fontWeight: e.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
-          color: e.contains(WidgetState.selected) ? kVert : const Color(0xFF3D403D),
+          color: e.contains(WidgetState.selected) ? kVert : kGris,
         ),
       ),
     ),
@@ -349,18 +532,36 @@ class Api {
         m = e is List ? e.first.toString() : '$e';
       } else if (b['message'] != null) {
         m = '${b['message']}';
-      }
+}
     }
     throw ApiError(m, r.statusCode);
   }
 
+  /// Envoie la requête. Si le tunnel est coupé un instant (erreur 530 ou 502 de Cloudflare :
+  /// la requête n'a pas atteint le serveur) ou si la connexion échoue, on attend un peu,
+  /// on vérifie si l'adresse du tunnel a changé, et on réessaie (4 essais en tout).
   Future<dynamic> _s(Future<http.Response> Function() f) async {
-    try {
-      return _r(await f().timeout(const Duration(seconds: 30)));
-    } on TimeoutException {
-      throw ApiError('Le serveur ne répond pas.');
-    } on http.ClientException catch (e) {
-      throw ApiError('Serveur injoignable (${e.message}). Vérifiez que l’API tourne.');
+    const coupures = {502, 530};
+    for (var essai = 1; ; essai++) {
+      final dernier = essai >= 4;
+      try {
+final r = await f().timeout(const Duration(seconds: 30));
+        if (coupures.contains(r.statusCode) && !dernier) {
+          await Future.delayed(Duration(seconds: essai * 2));
+          await actualiserAdresseApi();
+          continue;
+        }
+        if (coupures.contains(r.statusCode)) {
+          throw ApiError('Le serveur est momentanément injoignable. Réessayez dans un instant.', r.statusCode);
+        }
+        return _r(r);
+      } on TimeoutException {
+        throw ApiError('Le serveur ne répond pas.');
+      } on http.ClientException {
+        if (dernier) throw ApiError('Serveur injoignable. Vérifiez votre connexion internet puis réessayez.');
+        await Future.delayed(Duration(seconds: essai * 2));
+        await actualiserAdresseApi();
+      }
     }
   }
 
@@ -438,9 +639,8 @@ class Auth extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    try {
-      await Api.i.post('/logout');
-    } catch (_) {}
+    // La requête part avec le jeton actuel ; on n'attend pas la réponse du serveur.
+    unawaited(Api.i.post('/logout').catchError((_) => null));
     await Api.i.setToken(null);
     user = null;
     notifyListeners();
@@ -545,10 +745,15 @@ class SChip extends StatelessWidget {
   const SChip(this.s, {super.key, this.label});
   @override
   Widget build(BuildContext c) {
+    final (fond, texte) = switch (s) {
+      'LIVREE' || 'VALIDE' || 'ACCEPTE' || 'PAYEE' => (kVertClair, kVertFonce),
+      'ANNULEE' || 'ECHOUEE' || 'REFUSE' || 'REJETE' => (kRougeClair, kRouge),
+      _ => (kAccentClair, kAccentFonce),
+    };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all()),
-      child: Text(label ?? lib[s] ?? s, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: fond, borderRadius: BorderRadius.circular(20)),
+      child: Text(label ?? lib[s] ?? s, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: texte)),
     );
   }
 }
@@ -559,7 +764,7 @@ class Img extends StatelessWidget {
   const Img(this.url, {super.key, this.h = 64, this.w = 64});
   @override
   Widget build(BuildContext c) {
-    final ph = SizedBox(height: h, width: w, child: const Icon(Icons.eco));
+    final ph = SizedBox(height: h, width: w);
     return url == null
         ? ph
         : CachedNetworkImage(imageUrl: url!, height: h, width: w, fit: BoxFit.cover, memCacheWidth: 300, errorWidget: (_, _, _) => ph);
@@ -570,7 +775,14 @@ class Empty extends StatelessWidget {
   final String m;
   const Empty(this.m, {super.key});
   @override
-  Widget build(BuildContext c) => Padding(padding: const EdgeInsets.all(48), child: Center(child: Text(m, textAlign: TextAlign.center)));
+  Widget build(BuildContext c) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(m, textAlign: TextAlign.center, style: const TextStyle(color: kGris, fontSize: 14.5, height: 1.4)),
+          ]),
+        ),
+      );
 }
 
 class ErrV extends StatelessWidget {
@@ -582,20 +794,16 @@ class ErrV extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.error_outline, size: 44),
-            const SizedBox(height: 8),
-            Text(m, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: retry, child: const Text('Réessayer')),
-            const SizedBox(height: 4),
-            TextButton.icon(
-              onPressed: () async {
-                await reglerServeur(c);
-                retry();
-              },
-              icon: const Icon(Icons.dns_outlined, size: 18),
-              label: const Text('Adresse du serveur'),
+            Container(
+              width: 76,
+              height: 76,
+              decoration: const BoxDecoration(color: kRougeClair, shape: BoxShape.circle),
+              child: const Icon(Icons.wifi_off_rounded, size: 34, color: kRouge),
             ),
+            const SizedBox(height: 14),
+            Text(m, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, height: 1.4)),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: retry, child: const Text('Réessayer')),
           ]),
         ),
       );
@@ -673,16 +881,32 @@ class DocImg extends StatelessWidget {
 class Kpi extends StatelessWidget {
   final String l, v;
   final IconData i;
-  const Kpi(this.l, this.v, this.i, {super.key});
+  /// Si fourni, la carte est cliquable (ouvre le détail correspondant).
+  final VoidCallback? onTap;
+  const Kpi(this.l, this.v, this.i, {super.key, this.onTap});
   @override
   Widget build(BuildContext c) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(i),
-            const SizedBox(height: 4),
-            Text(v, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16), textAlign: TextAlign.center),
-            Text(l, style: const TextStyle(fontSize: 12), textAlign: TextAlign.center),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Stack(children: [
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: const BoxDecoration(color: kVertClair, shape: BoxShape.circle),
+                    child: Icon(i, size: 20, color: kVert),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(v, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: kVertFonce), textAlign: TextAlign.center),
+                  Text(l, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: kGris, height: 1.2), textAlign: TextAlign.center),
+                ]),
+              ),
+            ),
+            if (onTap != null) const Positioned(top: 6, right: 6, child: Icon(Icons.chevron_right, size: 18, color: kGris)),
           ]),
         ),
       );
@@ -729,7 +953,7 @@ class _ShellState extends State<Shell> {
           child: Scaffold(
             body: widget.tabs[i].$3,
             bottomNavigationBar: DecoratedBox(
-              decoration: const BoxDecoration(border: Border(top: BorderSide(color: kBord))),
+              decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x122B2A28), blurRadius: 20, offset: Offset(0, -4))]),
               child: NavigationBar(
                 selectedIndex: i,
                 onDestinationSelected: (v) => setState(() => i = v),
@@ -748,12 +972,24 @@ class StatutBanner extends StatelessWidget {
     final u = M(c.watch<Auth>().user);
     final p = M(u['producteur'] ?? u['livreur']);
     if (p.isEmpty || p['statut'] == 'VALIDE') return const SizedBox.shrink();
+    final rejete = p['statut'] == 'REJETE';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      child: Text(p['statut'] == 'REJETE'
-          ? 'Compte rejeté : ${p['motif_rejet'] ?? ''}'
-          : 'Compte en attente de validation par l’administrateur. Toutes les fonctions seront disponibles après validation.'),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: rejete ? kRougeClair : kAccentClair, borderRadius: BorderRadius.circular(18)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(rejete ? Icons.block : Icons.hourglass_top_rounded, color: rejete ? kRouge : kAccentFonce),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            rejete
+                ? 'Compte rejeté : ${p['motif_rejet'] ?? ''}'
+                : 'Compte en attente de validation par l’administrateur. Toutes les fonctions seront disponibles après validation.',
+            style: TextStyle(color: rejete ? kRouge : kAccentFonce, fontWeight: FontWeight.w600, height: 1.35),
+          ),
+        ),
+      ]),
     );
   }
 }
@@ -802,11 +1038,55 @@ class CommandeCard extends StatelessWidget {
       if (L(c['historiques']).isNotEmpty) ...[
         const Divider(),
         const Text('Suivi', style: TextStyle(fontWeight: FontWeight.bold)),
-        for (final h in L(c['historiques']))
-          ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: const Icon(Icons.history, size: 20), title: Text(lib['${h['statut']}'] ?? '${h['statut']}'), subtitle: Text('${dt(h['created_at'])}  ${h['commentaire'] ?? ''}')),
+        const SizedBox(height: 10),
+        for (final (i, h) in L(c['historiques']).indexed)
+          EtapeSuivi(
+            titre: lib['${h['statut']}'] ?? '${h['statut']}',
+            texte: '${dt(h['created_at'])}  ${h['commentaire'] ?? ''}',
+            derniere: i == L(c['historiques']).length - 1,
+          ),
       ],
     ]);
   }
+}
+
+/// Une étape du suivi : point orange relié aux suivantes par un trait, titre net et texte discret.
+class EtapeSuivi extends StatelessWidget {
+  final String titre, texte;
+  final bool derniere;
+  const EtapeSuivi({super.key, required this.titre, required this.texte, this.derniere = false});
+  @override
+  Widget build(BuildContext c) => IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: 26,
+            child: Column(children: [
+              Container(
+                width: 16,
+                height: 16,
+                margin: const EdgeInsets.only(top: 2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: derniere ? kVert : Colors.white,
+                  border: Border.all(color: kVert, width: 3),
+                ),
+              ),
+              if (!derniere) Expanded(child: Container(width: 2, color: kVert.withValues(alpha: .45))),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(titre, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
+                const SizedBox(height: 2),
+                Text(texte.trim(), style: const TextStyle(color: kGris, fontSize: 12.5)),
+              ]),
+            ),
+          ),
+        ]),
+      );
 }
 
 class CmdList extends StatefulWidget {
@@ -814,13 +1094,15 @@ class CmdList extends StatefulWidget {
   final Map<String, String> filtres;
   final Widget Function(Map<String, dynamic>) detail;
   final String Function(Map<String, dynamic>) sub;
-  const CmdList(this.path, this.filtres, this.detail, this.sub, {super.key});
+  /// Filtre sélectionné à l'ouverture ('' = toutes).
+  final String initial;
+  const CmdList(this.path, this.filtres, this.detail, this.sub, {super.key, this.initial = ''});
   @override
   State<CmdList> createState() => _CmdListState();
 }
 
 class _CmdListState extends State<CmdList> {
-  String s = '';
+  late String s = widget.initial;
   @override
   Widget build(BuildContext c) => Column(children: [
         SizedBox(
@@ -842,8 +1124,8 @@ class _CmdListState extends State<CmdList> {
                       for (final m in l)
                         Card(
                           child: ListTile(
-                            title: Text('Commande #${m['id']}'),
-                            subtitle: Text('${dt(m['created_at'])}\n${widget.sub(m)}'),
+                            title: Text('Commande du ${dt(m['created_at'])}'),
+                            subtitle: Text(widget.sub(m)),
                             isThreeLine: true,
                             trailing: Column(mainAxisAlignment: MainAxisAlignment.center, children: [SChip('${m['statut']}'), Text(fcfa(m['montant_total']), style: const TextStyle(fontSize: 12))]),
                             onTap: () async {
@@ -920,7 +1202,7 @@ class ProfilTab extends StatefulWidget {
 class _ProfilTabState extends State<ProfilTab> {
   late final Map<String, TextEditingController> k;
   static const labels = {
-    'prenom': 'Prénom', 'nom': 'Nom', 'email': 'Email', 'telephone': 'Téléphone', 'ville': 'Ville', 'quartier': 'Quartier',
+    'prenom': 'Prénom', 'nom': 'Nom', 'email': 'Email', 'telephone': 'Téléphone', 'ville': 'Ville ou province', 'quartier': 'Quartier',
     'repere': 'Adresse détaillée / repère', 'nom_exploitation': 'Nom de l’exploitation', 'localisation': 'Localisation du dépôt',
     'description': 'Description', 'vehicule': 'Type de véhicule',
   };
@@ -931,7 +1213,7 @@ class _ProfilTabState extends State<ProfilTab> {
     final p = M(u[u['role']]);
     final extra = switch (u['role']) {
       'client' => ['ville', 'quartier', 'repere'],
-      'producteur' => ['nom_exploitation', 'localisation', 'description'],
+      'producteur' => ['nom_exploitation', 'ville', 'localisation', 'description'],
       'livreur' => ['vehicule'],
       _ => <String>[],
     };
@@ -966,7 +1248,6 @@ class _ProfilTabState extends State<ProfilTab> {
       body: ListView(padding: const EdgeInsets.all(16), children: [
         Center(child: Chip(label: Text('${u['role']}'.toUpperCase()))),
         const StatutBanner(),
-        const BandeauVerification(),
         if (u['role'] == 'livreur') ...[
           SwitchListTile(title: const Text('Je suis disponible'), value: lv['disponible'] == true, onChanged: (v) => run(c, () => a.update({'disponible': v}))),
           SwitchListTile(
@@ -975,15 +1256,8 @@ class _ProfilTabState extends State<ProfilTab> {
             value: lv['refrigere'] == true,
             onChanged: (v) => run(c, () => a.update({'refrigere': v})),
           ),
+          _ZoneLivreur(valeur: lv['id_zone'], onChanged: (v) => run(c, () => a.update({'id_zone': v}), ok: 'Zone enregistrée')),
         ],
-        if (u['role'] != 'admin' && u['telephone_verifie_le'] == null && '${u['telephone'] ?? ''}'.isNotEmpty)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.sms_outlined),
-            title: const Text('Vérifier mon numéro de téléphone'),
-            subtitle: const Text('Un code vous est envoyé par SMS.'),
-            onTap: () => verifierCompte(c, 'telephone'),
-          ),
         const SizedBox(height: 8),
         for (final e in k.entries) tf(e.value, labels[e.key] ?? e.key, lines: e.key == 'repere' || e.key == 'description' ? 2 : 1),
         FilledButton.icon(icon: const Icon(Icons.save), label: const Text('Enregistrer'), onPressed: () => run(c, () => a.update({for (final e in k.entries) e.key: e.value.text.trim()}), ok: 'Profil mis à jour')),
@@ -991,8 +1265,11 @@ class _ProfilTabState extends State<ProfilTab> {
         OutlinedButton.icon(icon: const Icon(Icons.lock), label: const Text('Changer le mot de passe'), onPressed: pw),
         const SizedBox(height: 8),
         OutlinedButton.icon(icon: const Icon(Icons.logout), label: const Text('Se déconnecter'), onPressed: () async {
+            final favs = c.read<Favs>();
             await a.logout();
-            if (c.mounted) c.read<Favs>().load();
+            // Retour direct à l'accueil, quel que soit l'écran ouvert
+            navKey.currentState?.popUntil((r) => r.isFirst);
+            favs.load();
           }),
                 ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1004,7 +1281,7 @@ class _ProfilTabState extends State<ProfilTab> {
         if (u['role'] != 'admin') ...[
           const Divider(height: 32),
           TextButton.icon(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: kRouge, backgroundColor: kRougeClair),
             icon: const Icon(Icons.delete_forever_outlined),
             label: const Text('Supprimer mon compte'),
             onPressed: () async {
@@ -1055,10 +1332,12 @@ class _NWState extends State<NotifWatcher> {
       if (dernier == -1) {
         dernier = id;
         NotifSysteme.demanderAutorisation(); // une fois connecté
+        unawaited(NotificationsScreen.precharger().catchError((_) => <Map<String, dynamic>>[]));
         return;
       }
       if (id > dernier) {
         dernier = id;
+        unawaited(NotificationsScreen.precharger().catchError((_) => <Map<String, dynamic>>[]));
         NotifSysteme.afficher(id, '${d['titre']}', '${d['message']}');
         SystemSound.play(SystemSoundType.alert);
         HapticFeedback.heavyImpact();
@@ -1160,33 +1439,108 @@ class Favs extends ChangeNotifier {
   }
 }
 
-class NotificationsScreen extends StatelessWidget {
+/// Liste des notifications : la dernière version connue s'affiche tout de suite, puis se met à jour.
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
+
+  static String get _cle => CacheApi.cle('/notifications', {'u': Api.i.token?.hashCode});
+
+  /// Charge la liste en avance (appelé quand une notification arrive) pour une ouverture immédiate.
+  static Future<List<Map<String, dynamic>>> precharger() async {
+    final l = L((await Api.i.get('/notifications'))['data']);
+    CacheApi.ecrire(_cle, {'data': l}, disque: false);
+    return l;
+  }
+
+  @override
+  State<NotificationsScreen> createState() => _NotifsState();
+}
+
+class _NotifsState extends State<NotificationsScreen> {
+  List<Map<String, dynamic>>? l;
+  String? err;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = CacheApi.immediat(NotificationsScreen._cle);
+    if (m != null) l = L(m['data']);
+    load();
+  }
+
+  Future<void> load() async {
+    if (Api.i.token == null) {
+      // Visiteur : pas encore de notification
+      setState(() => l = []);
+      return;
+    }
+    try {
+      final r = await NotificationsScreen.precharger();
+      if (mounted) setState(() { l = r; err = null; });
+      unawaited(Api.i.post('/notifications/lire').catchError((_) => null));
+    } on ApiError catch (e) {
+      if (mounted && l == null) setState(() => err = e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
         appBar: AppBar(title: const Text('Notifications')),
-        body: AsyncV<List<Map<String, dynamic>>>(
-          loader: () async {
-            final l = L((await Api.i.get('/notifications'))['data']);
-            await Api.i.post('/notifications/lire');
-            return l;
-          },
-          builder: (x, l, re) => RefreshIndicator(
-            onRefresh: re,
-            child: l.isEmpty
-                ? ListView(children: const [Empty('Aucune notification')])
-                : ListView(children: [
-                    for (final m in l)
-                      ListTile(
-                        leading: Icon(m['lu'] == true ? Icons.notifications_none : Icons.notifications_active),
-                        title: Text('${m['titre']}'),
-                        subtitle: Text('${m['message']}\n${dt(m['created_at'])}'),
-                        isThreeLine: true,
-                      ),
-                      
-                  ]),
-                  
-          ),
-        ),
+        body: l == null
+            ? (err != null ? ErrV(err!, load) : const Center(child: CircularProgressIndicator()))
+            : RefreshIndicator(
+                onRefresh: load,
+                child: l!.isEmpty
+                    ? ListView(children: const [Empty('Aucune notification')])
+                    : ListView(children: [
+                        for (final m in l!)
+                          ListTile(
+                            leading: Icon(m['lu'] == true ? Icons.notifications_none : Icons.notifications_active),
+                            title: Text('${m['titre']}'),
+                            subtitle: Text('${m['message']}\n${dt(m['created_at'])}'),
+                            isThreeLine: true,
+                          ),
+                      ]),
+              ),
       );
+}
+
+/// Zone habituelle du livreur : les commandes de cette zone lui sont attribuées en priorité.
+class _ZoneLivreur extends StatefulWidget {
+  final dynamic valeur;
+  final ValueChanged<int?> onChanged;
+  const _ZoneLivreur({required this.valeur, required this.onChanged});
+  @override
+  State<_ZoneLivreur> createState() => _ZoneLivreurState();
+}
+
+class _ZoneLivreurState extends State<_ZoneLivreur> {
+  List<Map<String, dynamic>> zones = [];
+
+  @override
+  void initState() {
+    super.initState();
+    Api.i.get('/zones').then((r) {
+      if (mounted) setState(() => zones = L(r['data']));
+    }).catchError((_) {});
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final v = widget.valeur == null ? null : n(widget.valeur).toInt();
+    final connue = zones.any((z) => n(z['id']).toInt() == v);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: DropdownButtonFormField<int>(
+        key: ValueKey('zone-${zones.length}-$v'),
+        initialValue: connue ? v : null,
+        decoration: const InputDecoration(
+          labelText: 'Ma zone habituelle',
+          helperText: 'Les commandes de votre zone vous sont attribuées en priorité.',
+        ),
+        items: [for (final z in zones) DropdownMenuItem(value: n(z['id']).toInt(), child: Text('${z['nom']}'))],
+        onChanged: widget.onChanged,
+      ),
+    );
+  }
 }

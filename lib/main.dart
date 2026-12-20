@@ -22,7 +22,7 @@ void main() async {
         debugShowCheckedModeBanner: false,
         navigatorKey: navKey,
         scaffoldMessengerKey: msgKey,
-        builder: (c, child) => NotifWatcher(child: child ?? const SizedBox.shrink()),
+        builder: (c, child) => FormatEcran(child: NotifWatcher(child: child ?? const SizedBox.shrink())),
         theme: appTheme(),
         home: const Gate(),
       ),

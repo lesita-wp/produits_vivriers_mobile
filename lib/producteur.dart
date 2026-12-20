@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'core.dart';
+import 'detourage.dart';
 import 'echanges.dart';
 
 class ProducteurHome extends StatelessWidget {
@@ -160,6 +161,15 @@ class _PFState extends State<ProduitForm> {
                       : () async {
                           if (cat == null) return snack(c, 'Choisissez une catégorie', err: true);
                           setState(() => busy = true);
+                          // Nouvelle photo : le téléphone enlève le fond, comme pour les autres produits.
+                          files.remove('photo_detouree');
+                          final photo = files['photo'];
+                          if (photo != null) {
+                            snack(c, 'Préparation de la photo…');
+                            final detouree = await detourerPhoto(photo);
+                            if (detouree != null) files['photo_detouree'] = detouree;
+                          }
+                          if (!c.mounted) return;
                           final ok = await run(c, () => Api.i.multi(edit ? '/producteur/produits/${widget.p!['id']}' : '/producteur/produits', {'categorie_id': cat!, for (final e in k.entries) e.key: e.value.text.trim(), 'perissable': perissable ? '1' : '0', if (perissable && duree.text.trim().isNotEmpty) 'duree_max_heures': duree.text.trim()}, files), ok: edit ? 'Produit modifié' : 'Produit envoyé pour contrôle');
                           if (!mounted) return;
                           setState(() => busy = false);
@@ -189,7 +199,7 @@ class ProdCmd extends StatelessWidget {
   final dynamic id;
   const ProdCmd(this.id, {super.key});
   @override
-  Widget build(BuildContext c) => CmdDetail('/producteur/commandes/$id', 'Commande #$id', (x, d, re) {
+  Widget build(BuildContext c) => CmdDetail('/producteur/commandes/$id', 'Détail de la commande', (x, d, re) {
         final s = d['statut'];
         return [
           if (s == 'PAYEE') ...[
@@ -252,7 +262,7 @@ class VentesTab extends StatelessWidget {
               ),
               const Text('Meilleurs produits', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               if (L(d['top_produits']).isEmpty) const Empty('Aucune vente pour le moment'),
-              for (final t in L(d['top_produits'])) ListTile(leading: const Icon(Icons.eco), title: Text('${t['nom_produit']}'), subtitle: Text('${t['quantite']} ${t['unite']} vendus'), trailing: Text(fcfa(t['ca']))),
+              for (final t in L(d['top_produits'])) ListTile(title: Text('${t['nom_produit']}'), subtitle: Text('${t['quantite']} ${t['unite']} vendus'), trailing: Text(fcfa(t['ca']))),
             ]),
           ),
         ),

@@ -17,11 +17,13 @@ class AdminHome extends StatelessWidget {
 }
 
 class AdminCommandes extends StatelessWidget {
-  const AdminCommandes({super.key});
+  /// Filtre de statut sélectionné à l'ouverture ('' = toutes).
+  final String statut;
+  const AdminCommandes({super.key, this.statut = ''});
   @override
   Widget build(BuildContext c) => Scaffold(
         appBar: AppBar(title: const Text('Toutes les commandes')),
-        body: CmdList('/admin/commandes', const {'': 'Toutes', 'PRETE_A_LIVRER': 'À livrer', 'PAYEE': 'Payées', 'EN_PREPARATION': 'Préparation', 'EN_LIVRAISON': 'En livraison', 'LIVREE': 'Livrées', 'ECHOUEE': 'Échouées', 'ANNULEE': 'Annulées'}, (m) => AdminCmd(m['id']), (m) => '${nm(M(M(m['client'])['user']))} → ${M(m['producteur'])['nom_exploitation'] ?? ''}'),
+        body: CmdList('/admin/commandes', const {'': 'Toutes', 'PRETE_A_LIVRER': 'À livrer', 'PAYEE': 'Payées', 'EN_PREPARATION': 'Préparation', 'EN_LIVRAISON': 'En livraison', 'LIVREE': 'Livrées', 'ECHOUEE': 'Échouées', 'ANNULEE': 'Annulées'}, (m) => AdminCmd(m['id']), (m) => '${nm(M(M(m['client'])['user']))} → ${M(m['producteur'])['nom_exploitation'] ?? ''}', initial: statut),
       );
 }
 
@@ -29,7 +31,7 @@ class AdminCmd extends StatelessWidget {
   final dynamic id;
   const AdminCmd(this.id, {super.key});
   @override
-  Widget build(BuildContext c) => CmdDetail('/admin/commandes/$id', 'Commande #$id', (x, d, re) => [
+  Widget build(BuildContext c) => CmdDetail('/admin/commandes/$id', 'Détail de la commande', (x, d, re) => [
         if (d['statut'] == 'EN_LIVRAISON') CarteLivreur(d),
         if (d['statut'] == 'LIVREE' && d['livraison'] != null)
           Card(
@@ -81,7 +83,11 @@ class AdminCmd extends StatelessWidget {
 
 // ---------- Validation producteurs / livreurs ----------
 class Validation extends StatefulWidget {
-  const Validation({super.key});
+  /// Onglet ouvert au départ : 0 = producteurs, 1 = livreurs.
+  final int onglet;
+  /// Filtre ouvert au départ : EN_ATTENTE, VALIDE ou REJETE.
+  final String statut;
+  const Validation({super.key, this.onglet = 0, this.statut = 'EN_ATTENTE'});
   @override
   State<Validation> createState() => _ValState();
 }
@@ -91,25 +97,27 @@ class _ValState extends State<Validation> {
   @override
   Widget build(BuildContext c) => DefaultTabController(
         length: 2,
+        initialIndex: widget.onglet,
         child: Scaffold(
           appBar: AppBar(title: const Text('Validation des comptes'), bottom: const TabBar(tabs: [Tab(text: 'Producteurs'), Tab(text: 'Livreurs')])),
           floatingActionButton: FloatingActionButton.extended(icon: const Icon(Icons.person_add), label: const Text('Créer un livreur'), onPressed: () async {
             if (await Navigator.push<bool>(c, MaterialPageRoute(builder: (_) => const LivreurForm())) == true) setState(() => r++);
           }),
-          body: TabBarView(children: [Gest('producteurs', key: ValueKey('p$r')), Gest('livreurs', key: ValueKey('l$r'))]),
+          body: TabBarView(children: [Gest('producteurs', statut: widget.statut, key: ValueKey('p$r')), Gest('livreurs', statut: widget.statut, key: ValueKey('l$r'))]),
         ),
       );
 }
 
 class Gest extends StatefulWidget {
   final String type;
-  const Gest(this.type, {super.key});
+  final String statut;
+  const Gest(this.type, {super.key, this.statut = 'EN_ATTENTE'});
   @override
   State<Gest> createState() => _GestState();
 }
 
 class _GestState extends State<Gest> {
-  String s = 'EN_ATTENTE';
+  late String s = widget.statut;
   static const dl = {'carte_identite': 'Carte d’identité', 'photo_identite': 'Photo d’identité', 'photo_exploitation': 'Photo exploitation', 'carte_producteur': 'Carte producteur', 'papiers_vehicule': 'Papiers véhicule', 'carte_livreur': 'Carte livreur'};
   @override
   Widget build(BuildContext c) => Column(children: [
@@ -198,16 +206,7 @@ class _LFState extends State<LivreurForm> {
       );
 }
 
-// ---------- Plus : catégories, utilisateurs, profil ----------
-class Plus extends StatelessWidget {
-  const Plus({super.key});
-  @override
-  Widget build(BuildContext c) {
-    Widget t(IconData i, String s, Widget p) => ListTile(leading: Icon(i), title: Text(s), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => p)));
-    return Scaffold(appBar: AppBar(title: const Text('Gestion')), body: ListView(children: [t(Icons.category, 'Catégories de produits', const Categories()), t(Icons.people, 'Tous les utilisateurs', const Users()), t(Icons.person, 'Mon compte / Déconnexion', const ProfilTab())]));
-  }
-}
-
+// ---------- Catégories ----------
 class Categories extends StatefulWidget {
   const Categories({super.key});
   @override
@@ -248,14 +247,17 @@ class _CatsState extends State<Categories> {
 }
 
 class Users extends StatefulWidget {
-  const Users({super.key});
+  /// Rôle filtré à l'ouverture ('' = tous).
+  final String role;
+  const Users({super.key, this.role = ''});
   @override
   State<Users> createState() => _UsersState();
 }
 
 class _UsersState extends State<Users> {
   final q = TextEditingController();
-  String role = '', term = '';
+  late String role = widget.role;
+  String term = '';
   @override
   Widget build(BuildContext c) => Scaffold(
         appBar: AppBar(title: const Text('Utilisateurs')),

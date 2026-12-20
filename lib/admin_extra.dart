@@ -26,6 +26,8 @@ Future<Map<String, String>?> formDialog(BuildContext c, String title, Map<String
 }
 
 // ---------- Tableau de bord analytique (temps réel) ----------
+// Les chiffres se mettent à jour tout seuls toutes les 5 secondes.
+// Chaque carte ouvre la liste correspondante ; au retour, les chiffres sont rechargés.
 class DashboardPro extends StatefulWidget {
   const DashboardPro({super.key});
   @override
@@ -36,12 +38,11 @@ class _DPState extends State<DashboardPro> {
   Map<String, dynamic>? d;
   String? err;
   Timer? t;
-  DateTime? maj;
   @override
   void initState() {
     super.initState();
     load();
-    t = Timer.periodic(const Duration(seconds: 10), (_) => load(true));
+    t = Timer.periodic(const Duration(seconds: 5), (_) => load(true));
   }
 
   @override
@@ -53,20 +54,23 @@ class _DPState extends State<DashboardPro> {
   Future<void> load([bool silent = false]) async {
     try {
       final r = await Api.i.get('/admin/dashboard');
-      if (mounted) setState(() { d = M(r['data']); maj = DateTime.now(); err = null; });
+      if (mounted) setState(() { d = M(r['data']); err = null; });
     } on ApiError catch (e) {
       if (mounted && !silent) setState(() => err = e.message);
     }
   }
 
+  /// Ouvre un écran puis recharge les chiffres au retour.
+  VoidCallback ouvrir(BuildContext c, Widget page) => () async {
+        await Navigator.push(c, MaterialPageRoute(builder: (_) => page));
+        load(true);
+      };
+
   @override
   Widget build(BuildContext c) {
     final x = d;
-    String two(int v) => v.toString().padLeft(2, '0');
     return Scaffold(
-      appBar: AppBar(title: const Text('Tableau de bord'), actions: [
-        if (maj != null) Padding(padding: const EdgeInsets.only(right: 12), child: Center(child: Text('● Live ${two(maj!.hour)}:${two(maj!.minute)}:${two(maj!.second)}', style: const TextStyle(fontSize: 12)))),
-      ]),
+      appBar: AppBar(title: const Text('Tableau de bord')),
       body: x == null
           ? (err != null ? ErrV(err!, () => load()) : const Center(child: CircularProgressIndicator()))
           : RefreshIndicator(
@@ -80,30 +84,36 @@ class _DPState extends State<DashboardPro> {
                   mainAxisSpacing: 8,
                   childAspectRatio: 1.4,
                   children: [
-                    Kpi('Chiffre d’affaires du jour', fcfa(x['ca_jour']), Icons.today),
-                    Kpi('Chiffre d’affaires du mois', fcfa(x['ca_mois']), Icons.calendar_month),
-                    Kpi('Chiffre d’affaires total', fcfa(x['chiffre_affaires']), Icons.payments),
-                    Kpi('Panier moyen', fcfa(x['panier_moyen']), Icons.shopping_basket),
-                    Kpi('Taux de livraison réussie', '${x['taux_livraison']} %', Icons.verified),
-                    Kpi('Commandes en cours', '${M(x['commandes'])['en_cours']}', Icons.pending_actions),
-                    Kpi('Livraisons à attribuer', '${x['a_attribuer']}', Icons.assignment_late),
-                    Kpi('Livreurs disponibles', '${x['livreurs_disponibles']}', Icons.two_wheeler),
-                    Kpi('Produits à contrôler', '${x['produits_a_moderer']}', Icons.fact_check),
-                    Kpi('Producteurs à valider', '${x['producteurs_a_valider']}', Icons.hourglass_top),
-                    Kpi('Livreurs à valider', '${x['livreurs_a_valider']}', Icons.hourglass_bottom),
-                    Kpi('Commandes (total)', '${M(x['commandes'])['total']}', Icons.receipt_long),
-                    Kpi('Livrées', '${M(x['commandes'])['livrees']}', Icons.check_circle),
-                    Kpi('Échouées', '${M(x['commandes'])['echouees']}', Icons.warning),
-                    Kpi('Clients', '${M(x['utilisateurs'])['clients']}', Icons.person),
-                    Kpi('Producteurs', '${M(x['utilisateurs'])['producteurs']}', Icons.agriculture),
-                    Kpi('Livreurs', '${M(x['utilisateurs'])['livreurs']}', Icons.badge),
-                    Kpi('Produits', '${x['produits']}', Icons.eco),
+                    Kpi('Chiffre d’affaires du jour', fcfa(x['ca_jour']), Icons.today, onTap: ouvrir(c, const FinancesScreen())),
+                    Kpi('Chiffre d’affaires du mois', fcfa(x['ca_mois']), Icons.calendar_month, onTap: ouvrir(c, const FinancesScreen())),
+                    Kpi('Chiffre d’affaires total', fcfa(x['chiffre_affaires']), Icons.payments, onTap: ouvrir(c, const FinancesScreen())),
+                    Kpi('Panier moyen', fcfa(x['panier_moyen']), Icons.shopping_basket, onTap: ouvrir(c, const FinancesScreen())),
+                    Kpi('Taux de livraison réussie', '${x['taux_livraison']} %', Icons.verified, onTap: ouvrir(c, const AdminCommandes(statut: 'LIVREE'))),
+                    Kpi('Commandes en cours', '${M(x['commandes'])['en_cours']}', Icons.pending_actions, onTap: ouvrir(c, const AdminCommandes())),
+                    Kpi('Livraisons à attribuer', '${x['a_attribuer']}', Icons.assignment_late, onTap: ouvrir(c, const AdminCommandes(statut: 'PRETE_A_LIVRER'))),
+                    Kpi('Livreurs disponibles', '${x['livreurs_disponibles']}', Icons.two_wheeler, onTap: ouvrir(c, const Validation(onglet: 1, statut: 'VALIDE'))),
+                    Kpi('Produits à contrôler', '${x['produits_a_moderer']}', Icons.fact_check, onTap: ouvrir(c, const ModerationProduits())),
+                    Kpi('Producteurs à valider', '${x['producteurs_a_valider']}', Icons.hourglass_top, onTap: ouvrir(c, const Validation())),
+                    Kpi('Livreurs à valider', '${x['livreurs_a_valider']}', Icons.hourglass_bottom, onTap: ouvrir(c, const Validation(onglet: 1))),
+                    Kpi('Commandes (total)', '${M(x['commandes'])['total']}', Icons.receipt_long, onTap: ouvrir(c, const AdminCommandes())),
+                    Kpi('Livrées', '${M(x['commandes'])['livrees']}', Icons.check_circle, onTap: ouvrir(c, const AdminCommandes(statut: 'LIVREE'))),
+                    Kpi('Échouées', '${M(x['commandes'])['echouees']}', Icons.warning, onTap: ouvrir(c, const AdminCommandes(statut: 'ECHOUEE'))),
+                    Kpi('Clients', '${M(x['utilisateurs'])['clients']}', Icons.person, onTap: ouvrir(c, const Users(role: 'client'))),
+                    Kpi('Producteurs', '${M(x['utilisateurs'])['producteurs']}', Icons.agriculture, onTap: ouvrir(c, const Users(role: 'producteur'))),
+                    Kpi('Livreurs', '${M(x['utilisateurs'])['livreurs']}', Icons.badge, onTap: ouvrir(c, const Users(role: 'livreur'))),
+                    Kpi('Produits', '${x['produits']}', Icons.inventory_2_outlined, onTap: ouvrir(c, const ModerationProduits(statut: 'VALIDE'))),
                   ],
                 ),
                 const SizedBox(height: 12),
                 const Text('Produits les plus vendus', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 if (L(x['top_produits']).isEmpty) const Empty('Aucune vente pour le moment'),
-                for (final p in L(x['top_produits'])) ListTile(leading: const Icon(Icons.eco), title: Text('${p['nom_produit']}'), subtitle: Text('${p['quantite']} vendus'), trailing: Text(fcfa(p['ca']))),
+                for (final p in L(x['top_produits']))
+                  ListTile(
+                    title: Text('${p['nom_produit']}'),
+                    subtitle: Text('${p['quantite']} vendus'),
+                    trailing: Text(fcfa(p['ca'])),
+                    onTap: ouvrir(c, const ModerationProduits(statut: 'VALIDE')),
+                  ),
               ]),
             ),
     );
@@ -136,13 +146,15 @@ class PlusPro extends StatelessWidget {
 
 // ---------- Contrôle des produits ----------
 class ModerationProduits extends StatefulWidget {
-  const ModerationProduits({super.key});
+  /// Filtre ouvert au départ : EN_ATTENTE, VALIDE ou REJETE.
+  final String statut;
+  const ModerationProduits({super.key, this.statut = 'EN_ATTENTE'});
   @override
   State<ModerationProduits> createState() => _ModState();
 }
 
 class _ModState extends State<ModerationProduits> {
-  String s = 'EN_ATTENTE';
+  late String s = widget.statut;
   @override
   Widget build(BuildContext c) => Scaffold(
         appBar: AppBar(title: const Text('Contrôle des produits')),

@@ -53,7 +53,7 @@ class _InscriptionState extends State<InscriptionScreen> {
   /// Champs propres à chaque profil.
   List<String> get extra => switch (role) {
         'client' => ['ville', 'quartier', 'repere'],
-        'producteur' => ['nom_exploitation', 'localisation', 'description'],
+        'producteur' => ['nom_exploitation', 'ville', 'localisation', 'description'],
         _ => ['vehicule'],
       };
 
@@ -102,7 +102,7 @@ class _InscriptionState extends State<InscriptionScreen> {
     if (ok) {
       final m = ScaffoldMessenger.of(context);
       afterAuth(context, widget.checkout);
-      m.showSnackBar(SnackBar(content: Text(msg ?? 'Compte créé'), backgroundColor: Colors.green.shade700));
+      m.showSnackBar(SnackBar(content: Text(msg ?? 'Compte créé'), backgroundColor: kVert));
     }
   }
 
@@ -116,7 +116,7 @@ class _InscriptionState extends State<InscriptionScreen> {
   @override
   Widget build(BuildContext c) => Scaffold(
         backgroundColor: Colors.white,
-        appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white),
+        appBar: AppBar(title: const Text('Inscription')),
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
@@ -126,7 +126,7 @@ class _InscriptionState extends State<InscriptionScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('Créer un compte', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 8),
-                  Text(intro, style: TextStyle(fontSize: 15, color: Colors.grey.shade700, height: 1.45)),
+                  Text(intro, style: TextStyle(fontSize: 15, color: kGris, height: 1.45)),
                   const SizedBox(height: 24),
 
                   // ---------- Choix du profil ----------
@@ -169,7 +169,8 @@ class _InscriptionState extends State<InscriptionScreen> {
                   ],
                   if (role == 'producteur') ...[
                     _Champ('Nom de l’exploitation', k['nom_exploitation']!, hint: 'Ex : Coopérative les Jardins d’Akanda'),
-                    _Champ('Localisation du dépôt', k['localisation']!, hint: 'Ville ou village de l’exploitation'),
+                    _Champ('Ville ou province', k['ville']!, hint: 'Ex : Libreville, Oyem, Franceville…'),
+                    _Champ('Localisation du dépôt', k['localisation']!, hint: 'Quartier ou village de l’exploitation'),
                     _Champ('Description (facultatif)', k['description']!, lignes: 3, hint: 'Ce que vous cultivez, vos méthodes…'),
                   ],
                   if (role == 'livreur') _Champ('Type de véhicule', k['vehicule']!, hint: 'Moto, voiture, tricycle…'),
@@ -179,7 +180,7 @@ class _InscriptionState extends State<InscriptionScreen> {
                     const SizedBox(height: 4),
                     const Text('Documents', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 4),
-                    Text('Vérifiés par l’administrateur, jamais affichés publiquement.', style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+                    Text('Vérifiés par l’administrateur, jamais affichés publiquement.', style: TextStyle(fontSize: 13, color: kGris)),
                     const SizedBox(height: 8),
                     for (final d in docs) PickBox(d, docLabels[d]!, files, key: ValueKey('$role-$d')),
                     const SizedBox(height: 16),
@@ -203,7 +204,6 @@ class _InscriptionState extends State<InscriptionScreen> {
                       onPressed: busy ? null : submit,
                       style: FilledButton.styleFrom(
                         backgroundColor: _vert,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                       child: busy
@@ -252,12 +252,12 @@ class _CarteProfil extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: choisi ? vert : Colors.grey.shade300, width: choisi ? 2 : 1.5),
+            border: Border.all(color: choisi ? vert : kBord, width: choisi ? 2 : 1.5),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(titre, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: choisi ? vert : Colors.black87)),
+            Text(titre, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: choisi ? vert : kSombre)),
             const SizedBox(height: 4),
-            Text(texte, style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.3)),
+            Text(texte, style: TextStyle(fontSize: 13, color: kGris, height: 1.3)),
           ]),
         ),
       ),
@@ -292,12 +292,12 @@ class _Champ extends StatelessWidget {
           keyboardType: type,
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: TextStyle(color: Colors.grey.shade500),
+            hintStyle: const TextStyle(color: kGris),
             filled: true,
-            fillColor: const Color(0xFFF5F7F6),
+            fillColor: Colors.white,
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             suffixIcon: suffix,
-            enabledBorder: bord(Colors.grey.shade300),
+            enabledBorder: bord(kBord),
             focusedBorder: bord(kVert, 2),
           ),
         ),

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
-import 'package:video_player/video_player.dart';
 import 'core.dart';
 import 'echanges.dart';
 import 'inscription.dart';
@@ -17,12 +17,10 @@ class VisiteurHome extends StatelessWidget {
   const VisiteurHome({super.key});
   @override
   Widget build(BuildContext c) {
-    final n0 = c.watch<Cart>().count;
     return Shell([
       ('Accueil', Icons.home_rounded, const CatalogueTab()),
       ('Favoris', Icons.favorite_border, const FavorisScreen()),
       ('Commandes', Icons.receipt_long_outlined, const MesCommandes()),
-      ('Panier${n0 > 0 ? ' ($n0)' : ''}', Icons.shopping_cart_outlined, const PanierTab()),
       ('Profil', Icons.account_circle_outlined, const CompteTab()),
     ]);
   }
@@ -53,7 +51,7 @@ class CompteTab extends StatelessWidget {
   const CompteTab({super.key});
   @override
   Widget build(BuildContext c) =>
-      c.watch<Auth>().user == null ? const NeedLogin('Vous visitez l’application. Connectez-vous ou créez un compte pour commander.') : const ProfilTab();
+      c.watch<Auth>().user == null ? const NeedLogin('Sans compte, vous pouvez voir tous les produits et toutes les boutiques. Connectez-vous ou créez un compte pour commander.') : const ProfilTab();
 }
 
 // ---------- Catalogue ----------
@@ -145,6 +143,19 @@ class _CatState extends State<CatalogueTab> {
     }
   }
 
+  /// Une pastille par catégorie, précédée de « Tous ».
+  List<Widget> _pastilles({VoidCallback? apres}) => [
+        _PastilleCategorie(nom: 'Tous', image: null, choisi: cat == null, onTap: () { cat = null; load(true); apres?.call(); }),
+        for (final k in cats)
+          _PastilleCategorie(
+            nom: '${k['libelle']}',
+            image: imageCategorie('${k['libelle']}'),
+            choisi: cat == '${k['id']}',
+            onTap: () { cat = '${k['id']}'; load(true); apres?.call(); },
+          ),
+      ];
+
+  /// « Voir tout » : toutes les catégories d'un coup d'œil.
   void _vedettes() {
     if (vedettes.isEmpty) vedettes = items.where((p) => p['photo_modele_url'] != null).take(3).toList();
   }
@@ -170,57 +181,65 @@ class _CatState extends State<CatalogueTab> {
   @override
   Widget build(BuildContext c) {
     final auth = c.watch<Auth>();
-    final client = M(M(auth.user)['client']);
-    final adresse = [client['quartier'], client['ville']].where((e) => e != null && '$e'.trim().isNotEmpty).join(', ');
     final nomCat = cat == null ? null : '${cats.firstWhere((k) => '${k['id']}' == cat, orElse: () => <String, dynamic>{})['libelle'] ?? ''}';
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
+    final haut = MediaQuery.paddingOf(c).top;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+      body: RefreshIndicator(
           onRefresh: () => load(true),
           child: CustomScrollView(slivers: [
             SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _EnTete(adresse: adresse.isEmpty ? 'Libreville, Gabon' : adresse, connecte: auth.user != null),
-                  const SizedBox(height: 18),
-                  _BarreRecherche(
-                    ctrl: q,
-                    onRecherche: () => load(true),
-                    onFiltre: filtrer,
-                    onTri: (v) { tri = v; load(true); },
+              child: Stack(children: [
+                // Bandeau vert de l'identité, arrondi en bas
+                Container(
+                  height: haut + 196,
+                  decoration: const BoxDecoration(
+                    gradient: kDegrade,
+                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
                   ),
-                  const SizedBox(height: 18),
-                  const _CartePromo(),
-                  const SizedBox(height: 22),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, haut + 14, 20, 0),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _EnTete(connecte: auth.user != null),
+                    const SizedBox(height: 18),
+                    _BarreRecherche(
+                      ctrl: q,
+                      onRecherche: () => load(true),
+                      onFiltre: filtrer,
+                      onTri: (v) { tri = v; load(true); },
+                    ),
+                    const SizedBox(height: 20),
+                    const _CartePromo(),
+                    const SizedBox(height: 22),
+                  ]),
+                ),
+              ]),
+            ),
+            // Catégories : titre + « Voir tout », puis pastilles (image ronde à gauche, nom à droite)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+                child: Row(children: [
+                  const Expanded(child: Text('Catégories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
                 ]),
               ),
             ),
-            // Catégories : tuiles carrées, nom en dessous
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 102,
+                height: 56,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    _TuileCategorie(nom: 'Tous', image: null, choisi: cat == null, onTap: () { cat = null; load(true); }),
-                    for (final k in cats)
-                      _TuileCategorie(
-                        nom: '${k['libelle']}',
-                        image: imageCategorie('${k['libelle']}'),
-                        choisi: cat == '${k['id']}',
-                        onTap: () { cat = '${k['id']}'; load(true); },
-                      ),
-                  ],
+                  children: [for (final p in _pastilles()) Padding(padding: const EdgeInsets.only(right: 10), child: p)],
                 ),
               ),
             ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.only(top: 14),
-                child: const _CarrouselVideo(),
+                child: const _Banniere(),
               ),
             ),
             SliverToBoxAdapter(
@@ -231,8 +250,8 @@ class _CatState extends State<CatalogueTab> {
                     child: Text(nomCat ?? 'Produits du moment', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   ),
                   TextButton(
-                    onPressed: () { cat = null; q.clear(); pmin.clear(); pmax.clear(); load(true); },
-                    child: const Text('Voir tout', style: TextStyle(fontWeight: FontWeight.w600)),
+                    onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const TousLesProduits())),
+                    child: const Text('Voir tout'),
                   ),
                 ]),
               ),
@@ -249,18 +268,14 @@ class _CatState extends State<CatalogueTab> {
                 sliver: SliverGrid.builder(
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 220,
-                    childAspectRatio: .72,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
+                    childAspectRatio: .66,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 18,
                   ),
                   itemCount: items.length,
                   itemBuilder: (_, i) => _Apparition(index: i, child: ProduitCard(items[i])),
                 ),
               ),
-              if (page < last)
-                SliverToBoxAdapter(
-                  child: Center(child: TextButton(onPressed: loading ? null : () { page++; load(); }, child: const Text('Voir plus'))),
-                ),
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
             ],
           ]),
@@ -270,40 +285,58 @@ class _CatState extends State<CatalogueTab> {
   }
 }
 
-// ---------- En-tête : « Livrer à » + adresse + cloche ----------
+// ---------- En-tête : titre centré, puis panier et cloche ----------
 class _EnTete extends StatelessWidget {
-  final String adresse;
   final bool connecte;
-  const _EnTete({required this.adresse, required this.connecte});
+  const _EnTete({required this.connecte});
 
   @override
-  Widget build(BuildContext c) => Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Livrer à', style: TextStyle(fontSize: 13, color: kGris)),
-            const SizedBox(height: 4),
-            InkWell(
-              onTap: () => TabScope.maybeOf(c)?.go(4),
-              child: Row(children: [
-                const Icon(Icons.location_on, size: 20),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(adresse, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                ),
-                const Icon(Icons.keyboard_arrow_down, size: 20),
-              ]),
-            ),
-          ]),
+  Widget build(BuildContext c) => Column(children: [
+        const Text(
+          'VOS PRODUITS FRAIS\nDIRECTEMENT À VOTRE TABLE',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: .6),
         ),
-        _BoutonRond(
-          icon: Icons.notifications_none,
-          pastille: connecte,
-          onTap: () => Navigator.push(
-            c,
-            MaterialPageRoute(builder: (_) => connecte ? const NotificationsScreen() : const LoginScreen()),
+        const SizedBox(height: 8),
+        // Petit ruban aux couleurs du Gabon (vert, jaune, bleu)
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: const SizedBox(
+            width: 72,
+            height: 5,
+            child: Row(children: [
+              Expanded(child: ColoredBox(color: Color(0xFF009E60))),
+              Expanded(child: ColoredBox(color: kAccent)),
+              Expanded(child: ColoredBox(color: Color(0xFF3A75C4))),
+            ]),
           ),
         ),
+        const SizedBox(height: 10),
+        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          const _BoutonPanier(),
+          const SizedBox(width: 10),
+          _BoutonRond(
+            icon: Icons.notifications_none,
+            pastille: connecte,
+            onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+          ),
+        ]),
       ]);
+}
+
+/// Panier en haut de l'accueil, avec le nombre d'articles.
+class _BoutonPanier extends StatelessWidget {
+  const _BoutonPanier();
+  @override
+  Widget build(BuildContext c) {
+    final nb = c.watch<Cart>().count;
+    return Badge(
+      isLabelVisible: nb > 0,
+      label: Text('$nb'),
+      offset: const Offset(-4, 4),
+      child: _BoutonRond(icon: Icons.shopping_cart_outlined, onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PanierTab()))),
+    );
+  }
 }
 
 /// Bouton rond blanc bordé (cloche, retour, favori…).
@@ -311,14 +344,15 @@ class _BoutonRond extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool pastille;
-  final Color? couleur;
   final double taille;
-  const _BoutonRond({required this.icon, required this.onTap, this.pastille = false, this.couleur, this.taille = 52});
+  const _BoutonRond({required this.icon, required this.onTap, this.pastille = false, this.taille = 52});
 
   @override
   Widget build(BuildContext c) => Material(
         color: Colors.white,
-        shape: const CircleBorder(side: BorderSide(color: kBord)),
+        elevation: 3,
+        shadowColor: const Color(0x222B2A28),
+        shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
@@ -326,7 +360,7 @@ class _BoutonRond extends StatelessWidget {
             width: taille,
             height: taille,
             child: Stack(alignment: Alignment.center, children: [
-              Icon(icon, size: taille * .46, color: couleur ?? Colors.black87),
+              Icon(icon, size: taille * .44, color: kSombre),
               if (pastille)
                 Positioned(
                   top: taille * .22,
@@ -334,7 +368,7 @@ class _BoutonRond extends StatelessWidget {
                   child: Container(
                     width: 9,
                     height: 9,
-                    decoration: BoxDecoration(color: Colors.red, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
+                    decoration: BoxDecoration(color: kAccent, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
                   ),
                 ),
             ]),
@@ -352,7 +386,7 @@ class _BarreRecherche extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
-    const bord = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(30)), borderSide: BorderSide(color: kBord));
+    const bord = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(30)), borderSide: BorderSide(color: Colors.white));
     return Row(children: [
       Expanded(
         child: TextField(
@@ -362,11 +396,11 @@ class _BarreRecherche extends StatelessWidget {
           decoration: InputDecoration(
             hintText: 'Que voulez-vous acheter ?',
             hintStyle: const TextStyle(color: kGris, fontSize: 15),
-            prefixIcon: const Padding(padding: EdgeInsets.only(left: 14, right: 6), child: Icon(Icons.search, size: 24, color: Colors.black87)),
+            prefixIcon: const Padding(padding: EdgeInsets.only(left: 14, right: 6), child: Icon(Icons.search, size: 24, color: kVert)),
             contentPadding: const EdgeInsets.symmetric(vertical: 16),
             border: bord,
             enabledBorder: bord,
-            focusedBorder: bord.copyWith(borderSide: const BorderSide(color: kVert, width: 1.5)),
+            focusedBorder: bord.copyWith(borderSide: const BorderSide(color: kAccent, width: 2)),
           ),
         ),
       ),
@@ -385,8 +419,8 @@ class _BarreRecherche extends StatelessWidget {
         child: Container(
           width: 54,
           height: 54,
-          decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: kBord)),
-          child: const Icon(Icons.tune, size: 24),
+          decoration: const BoxDecoration(color: kAccent, shape: BoxShape.circle, boxShadow: kOmbre),
+          child: const Icon(Icons.tune, size: 22, color: kSombre),
         ),
       ),
     ]);
@@ -405,7 +439,12 @@ class _CartePromo extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
               child: Row(children: [
-                Icon(icon, size: 30, color: couleur),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: couleur.withValues(alpha: .12), shape: BoxShape.circle),
+                  child: Icon(icon, size: 24, color: couleur),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -418,194 +457,148 @@ class _CartePromo extends StatelessWidget {
             ),
           ),
         );
-    void versPanier() {
-      TabScope.maybeOf(c)?.go(3);
-      snack(c, 'Saisissez votre code promo au moment de valider la commande.');
-    }
+    void versCodes() => Navigator.push(c, MaterialPageRoute(builder: (_) => const CodesPromoScreen()));
 
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBord),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: kOmbre,
       ),
       child: Column(children: [
         IntrinsicHeight(
           child: Row(children: [
-            moitie(Icons.confirmation_number, const Color(0xFFE53935), 'Codes promo', 'À saisir au paiement', versPanier),
+            moitie(Icons.confirmation_number, kAccentFonce, 'Codes promo', 'Top 5 du jour : -5 %', versCodes),
             const VerticalDivider(width: 1, indent: 14, endIndent: 14, color: kBord),
-            moitie(Icons.workspace_premium, const Color(0xFFF5B400), 'Paniers', 'Packs à prix réduit',
+            moitie(Icons.workspace_premium, kBleu, 'Paniers', 'Packs à prix réduit',
                 () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PacksTab()))),
           ]),
-        ),
-        Material(
-          color: kVert,
-          child: InkWell(
-            onTap: versPanier,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              child: Row(children: [
-                CircleAvatar(radius: 12, backgroundColor: Colors.white, child: Icon(Icons.percent, size: 15, color: kVert)),
-                SizedBox(width: 12),
-                Expanded(child: Text('Un code promo ? Touchez ici', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500))),
-                Icon(Icons.chevron_right, color: Colors.white),
-              ]),
-            ),
-          ),
         ),
       ]),
     );
   }
 }
 
-// ---------- Catégorie : tuile carrée blanche, nom en dessous ----------
-class _TuileCategorie extends StatelessWidget {
+// ---------- Catégorie : pastille arrondie, image ronde à gauche, nom à droite ----------
+class _PastilleCategorie extends StatelessWidget {
   final String nom;
   final String? image;
   final bool choisi;
   final VoidCallback onTap;
-  const _TuileCategorie({required this.nom, required this.image, required this.choisi, required this.onTap});
+  const _PastilleCategorie({required this.nom, required this.image, required this.choisi, required this.onTap});
 
   @override
-  Widget build(BuildContext c) => GestureDetector(
-        onTap: onTap,
-        child: SizedBox(
-          width: 84,
-          child: Column(children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              width: 68,
-              height: 68,
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: choisi ? kVert : kBord, width: choisi ? 2 : 1),
+  Widget build(BuildContext c) => AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        decoration: ShapeDecoration(color: choisi ? kVertClair : Colors.white, shape: const StadiumBorder(), shadows: choisi ? null : kOmbre),
+        child: Material(
+        color: Colors.transparent,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: 50,
+            padding: const EdgeInsets.fromLTRB(4, 4, 18, 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              // Image ronde, cerclée de blanc (de jaune quand la catégorie est choisie)
+              Container(
+                width: 42,
+                height: 42,
+                padding: const EdgeInsets.all(2),
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: kFondImage),
+                child: ClipOval(
+                  child: image == null
+                      ? const ColoredBox(color: Colors.white, child: Center(child: Icon(Icons.apps, color: kVert, size: 22)))
+                      : Image.asset(image!, fit: BoxFit.cover, cacheWidth: 120, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                ),
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(13),
-                child: image == null
-                    ? const ColoredBox(color: kVertClair, child: Center(child: Icon(Icons.apps, color: kVert, size: 28)))
-                    : Image.asset(image!, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, _, _) => const Icon(Icons.eco, color: kVert)),
-              ),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              nom,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, fontWeight: choisi ? FontWeight.w700 : FontWeight.w500, color: choisi ? kVert : Colors.black87),
-            ),
-          ]),
+              const SizedBox(width: 10),
+              Text(nom, style: TextStyle(color: choisi ? kVertFonce : kSombre, fontSize: 14, fontWeight: choisi ? FontWeight.w700 : FontWeight.w500)),
+            ]),
+          ),
+        ),
         ),
       );
 }
 
-// ---------- Carrousel vidéo (haut du catalogue) ----------
-// Les vidéos sont intégrées à l'app : elles démarrent tout de suite, même sans internet.
-// Une seule vidéo est décodée à la fois ; à la fin d'une vidéo, on glisse vers la suivante.
-// Pour ajouter une vidéo : la mettre dans assets/video/ (avec son image .jpg) et l'ajouter ici.
+// ---------- Bandeau animé (haut du catalogue) ----------
+// Trois images qui s'enchaînent en boucle, comme une courte vidéo : chaque image avance
+// doucement (zoom lent), puis laisse place à la suivante en fondu. Le fond du bandeau
+// reprend la couleur du bord de l'image, pour qu'elle s'y fonde sans cadre.
+// Pour ajouter une image : la mettre dans assets/images/banniere/ et l'ajouter ici.
 class _Diapo {
-  final String video, affiche, surtitre, titre, texte;
-  const _Diapo(this.video, this.affiche, this.surtitre, this.titre, this.texte);
+  final String image, surtitre, titre, texte;
+  final Color fond;
+  const _Diapo(this.image, this.fond, this.surtitre, this.titre, this.texte);
 }
 
 const _diapos = [
-  _Diapo('assets/video/produits_1.mp4', 'assets/video/produits_1.jpg', 'PRODUITS FRAIS', 'Du champ\nà votre table', 'Récoltés en province, livrés en ville'),
-  _Diapo('assets/video/produits_2.mp4', 'assets/video/produits_2.jpg', 'PRODUCTEURS LOCAUX', 'Le goût\ndu terroir', 'Achetez directement aux agriculteurs'),
-  _Diapo('assets/video/produits_3.mp4', 'assets/video/produits_3.jpg', 'LIVRAISON RAPIDE', 'Le marché\nchez vous', 'Payez par Mobile Money ou à la livraison'),
+  _Diapo('assets/images/banniere/1_sac.jpg', Color(0xFFFFC032), 'PRODUITS FRAIS', 'Le marché\nchez vous', 'Fruits, légumes et bien plus'),
+  _Diapo('assets/images/banniere/2_panier.jpg', Color(0xFFDCE0B9), 'PRODUCTEURS LOCAUX', 'Le goût\ndu terroir', 'Achetez directement aux agriculteurs'),
+  _Diapo('assets/images/banniere/3_livreur.jpg', Color(0xFFE5E1D2), 'LIVRAISON RAPIDE', 'Livré à\nvotre porte', 'Mobile Money ou paiement à la livraison'),
 ];
 
-class _CarrouselVideo extends StatefulWidget {
-  const _CarrouselVideo();
+class _Banniere extends StatefulWidget {
+  const _Banniere();
   @override
-  State<_CarrouselVideo> createState() => _CarrouselVideoState();
+  State<_Banniere> createState() => _BanniereState();
 }
 
-class _CarrouselVideoState extends State<_CarrouselVideo> with WidgetsBindingObserver {
-  final _pages = PageController(viewportFraction: .9);
+class _BanniereState extends State<_Banniere> {
+  static const _duree = Duration(milliseconds: 4500);
   int _page = 0;
-  VideoPlayerController? _video;
-  bool _finie = false;
+  Timer? _minuteur;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _charger(0);
-  }
-
-  Future<void> _charger(int i) async {
-    final ancienne = _video;
-    _video = null;
-    _finie = false;
-    await ancienne?.dispose();
-    final v = VideoPlayerController.asset(_diapos[i].video, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
-    _video = v;
-    try {
-      await v.initialize();
-    } catch (_) {
-      return; // l'affiche reste visible
-    }
-    if (!mounted || _video != v) return;
-    await v.setVolume(0);
-    await v.setLooping(_diapos.length == 1);
-    v.addListener(_surProgression);
-    await v.play();
-    if (mounted) setState(() {});
-  }
-
-  void _surProgression() {
-    final v = _video;
-    if (v == null || _finie || !v.value.isInitialized) return;
-    final d = v.value.duration;
-    if (d > Duration.zero && v.value.position >= d - const Duration(milliseconds: 250)) {
-      _finie = true;
-      if (_pages.hasClients) {
-        _pages.animateToPage((_page + 1) % _diapos.length, duration: const Duration(milliseconds: 600), curve: Curves.easeInOutCubic);
-      }
-    }
+    _minuteur = Timer.periodic(_duree, (_) {
+      if (mounted) setState(() => _page = (_page + 1) % _diapos.length);
+    });
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState etat) {
-    if (etat == AppLifecycleState.resumed) {
-      _video?.play();
-    } else {
-      _video?.pause();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final d in _diapos) {
+      precacheImage(AssetImage(d.image), context);
     }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _video?.dispose();
-    _pages.dispose();
+    _minuteur?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext c) {
+    final d = _diapos[_page];
     return Column(children: [
-      AspectRatio(
-        aspectRatio: 1.75,
-        child: PageView.builder(
-          controller: _pages,
-          itemCount: _diapos.length,
-          onPageChanged: (i) {
-            setState(() => _page = i);
-            _charger(i);
-          },
-          itemBuilder: (_, i) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            child: _carte(_diapos[i], i == _page ? _video : null),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: AspectRatio(
+              aspectRatio: 2.15,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 800),
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeIn,
+                  child: _carte(d, key: ValueKey(_page)),
+                ),
+              ),
+            ),
           ),
         ),
       ),
       const SizedBox(height: 10),
-      // Points : celui de la vidéo en cours s'allonge
       Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -622,60 +615,69 @@ class _CarrouselVideoState extends State<_CarrouselVideo> with WidgetsBindingObs
     ]);
   }
 
-  Widget _carte(_Diapo d, VideoPlayerController? v) {
-    final prete = v != null && v.value.isInitialized;
-    return GestureDetector(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PacksTab())),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+  Widget _carte(_Diapo d, {Key? key}) => ColoredBox(
+        key: key,
+        color: d.fond,
         child: Stack(fit: StackFit.expand, children: [
-          // Affiche (première image) puis la vidéo par-dessus dès qu'elle est prête
-          Image.asset(d.affiche, fit: BoxFit.cover),
-          if (prete)
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v)),
-            ),
-          // Voile sombre à gauche pour que le texte reste lisible, même sur fond clair
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [Color(0xCC062E06), Color(0x66062E06), Color(0x00062E06)],
-                stops: [0, .45, .8],
+          // Image à droite, qui avance doucement ; son bord gauche se fond dans le fond du bandeau
+          Align(
+            alignment: Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: .56,
+              heightFactor: 1,
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) => const LinearGradient(
+                  colors: [Colors.transparent, Colors.black],
+                  stops: [0, .28],
+                ).createShader(r),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 1, end: 1.09),
+                  duration: _duree + const Duration(milliseconds: 800),
+                  builder: (_, z, enfant) => Transform.scale(scale: z, child: enfant),
+                  child: Image.asset(d.image, fit: BoxFit.cover, filterQuality: FilterQuality.high),
+                ),
               ),
             ),
           ),
+          // Texte à gauche
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: const Color(0xFFFFC928), borderRadius: BorderRadius.circular(6)),
-                child: Text(d.surtitre, style: const TextStyle(color: Color(0xFF1B1B1B), fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: .6)),
-              ),
-              const SizedBox(height: 8),
-              Text(d.titre, style: const TextStyle(color: Colors.white, fontSize: 23, height: 1.08, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              Text(d.texte, style: const TextStyle(color: Colors.white70, fontSize: 11)),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(30)),
-                child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text('Commander', style: TextStyle(color: kVertFonce, fontSize: 11.5, fontWeight: FontWeight.w700)),
-                  SizedBox(width: 6),
-                  CircleAvatar(radius: 10, backgroundColor: kVert, child: Icon(Icons.arrow_forward, size: 13, color: Colors.white)),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: .55,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: kVert, borderRadius: BorderRadius.circular(6)),
+                    child: Text(d.surtitre, style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800, letterSpacing: .6)),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(d.titre, style: const TextStyle(color: kSombre, fontSize: 20, height: 1.08, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  Text(d.texte, style: const TextStyle(color: kSombre, fontSize: 11, fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 10),
+                  GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TousLesProduits())),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                      decoration: BoxDecoration(color: kVert, borderRadius: BorderRadius.circular(30)),
+                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('Commander', style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        SizedBox(width: 6),
+                        CircleAvatar(radius: 10, backgroundColor: Colors.white, child: Icon(Icons.arrow_forward, size: 13, color: kVert)),
+                      ]),
+                    ),
+                  ),
                 ]),
               ),
-            ]),
+            ),
           ),
         ]),
-      ),
-    );
-  }
+      );
 }
 
 // ---------- Le produit seul, détouré, qui flotte doucement ----------
@@ -715,7 +717,7 @@ class _ModeleState extends State<ModeleProduit> with SingleTickerProviderStateMi
 
   // Produits dont la photo ne peut pas être détourée (tas de grains, etc.) : médaillon rond.
   Widget _repli(String? photo) => photo == null
-      ? const Center(child: Icon(Icons.eco, size: 48))
+      ? const SizedBox.shrink()
       : Center(
           child: AspectRatio(
             aspectRatio: 1,
@@ -730,7 +732,7 @@ class _ModeleState extends State<ModeleProduit> with SingleTickerProviderStateMi
         fit: fit,
         memCacheWidth: 500,
         fadeInDuration: const Duration(milliseconds: 250),
-        errorWidget: (_, _, _) => erreur?.call() ?? const Center(child: Icon(Icons.eco, size: 48)),
+        errorWidget: (_, _, _) => erreur?.call() ?? const SizedBox.shrink(),
       );
 
   @override
@@ -804,86 +806,114 @@ void ouvrirProduit(BuildContext c, Map<String, dynamic> p) => Navigator.push(
       ),
     );
 
+/// Carte produit épurée : image carrée arrondie, puis nom, prix et ville, directement sur le fond de la page.
+/// Le toucher ouvre la page détail (l'ajout au panier se fait là-bas).
 class ProduitCard extends StatelessWidget {
   final Map<String, dynamic> p;
   const ProduitCard(this.p, {super.key});
 
+  /// Ancien prix si le produit est en promotion (champ « prix_promo » ou « ancien_prix » renvoyé par l'API).
+  static (num prix, num? ancien) prixAffiches(Map<String, dynamic> p) {
+    final base = n(p['prix_unitaire']);
+    final promo = p['prix_promo'] == null ? null : n(p['prix_promo']);
+    if (promo != null && promo > 0 && promo < base) return (promo, base);
+    final ancien = p['ancien_prix'] == null ? null : n(p['ancien_prix']);
+    if (ancien != null && ancien > base) return (base, ancien);
+    return (base, null);
+  }
+
   @override
   Widget build(BuildContext c) {
     final fav = c.watch<Favs>().has(p['id']);
-    final aOptions = L(p['options']).isNotEmpty;
+    final (prix, ancien) = prixAffiches(p);
+    final reduction = ancien == null ? 0 : ((1 - prix / ancien) * 100).round();
+    final lieu = '${M(p['producteur'])['ville'] ?? ''}'.trim();
+    // Majuscule à chaque mot : « akanda » -> « Akanda »
+    final lieuAffiche = lieu.split(' ').map((m) => m.isEmpty ? m : m[0].toUpperCase() + m.substring(1)).join(' ');
     return Semantics(
       button: true,
-      label: '${p['nom']}',
-      child: Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: kBord)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => ouvrirProduit(c, p),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // Image du produit sur fond clair
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: const Color(0xFFF1F3F1), borderRadius: BorderRadius.circular(14)),
-                child: Stack(children: [
-                  Positioned.fill(
-                    child: Padding(padding: const EdgeInsets.all(10), child: ModeleProduit(p, anime: false, ombre: false)),
-                  ),
+      label: '${p['nom']}, ${fcfa(prix)}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => ouvrirProduit(c, p),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Image carrée aux coins arrondis
+          AspectRatio(
+            aspectRatio: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Stack(children: [
+                  Positioned.fill(child: Padding(padding: const EdgeInsets.all(12), child: ModeleProduit(p, anime: false, ombre: false))),
+                  // Favori : petit cercle blanc en haut à droite
                   Positioned(
-                    top: 6,
-                    right: 6,
+                    top: 8,
+                    right: 8,
                     child: GestureDetector(
                       onTap: () => c.read<Favs>().toggle(c, p),
-                      child: CircleAvatar(
-                        radius: 15,
-                        backgroundColor: Colors.white,
-                        child: Icon(fav ? Icons.favorite : Icons.favorite_border, size: 17, color: fav ? Colors.red : Colors.black87),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle, boxShadow: kOmbre),
+                        child: Icon(fav ? Icons.favorite : Icons.favorite_border, size: 17, color: fav ? kRouge : kSombre),
                       ),
                     ),
                   ),
-                ]),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 8, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${p['nom']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text('${M(p['producteur'])['nom_exploitation'] ?? p['unite'] ?? ''}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kGris)),
-                const SizedBox(height: 6),
-                Row(children: [
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(children: [
-                        TextSpan(text: fcfa(p['prix_unitaire']), style: const TextStyle(fontWeight: FontWeight.w800, color: kVert, fontSize: 14)),
-                        TextSpan(text: ' / ${p['unite']}', style: const TextStyle(fontSize: 11, color: kGris)),
-                      ]),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  // Réduction en bas à gauche
+                  if (reduction > 0)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(color: kRouge, borderRadius: BorderRadius.circular(6)),
+                        child: Text('-$reduction%', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                      ),
                     ),
-                  ),
-                  // Ajout rapide (les produits à options passent par la page détail)
-                  Material(
-                    color: kVert,
-                    shape: const CircleBorder(),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () {
-                        if (aOptions) return ouvrirProduit(c, p);
-                        c.read<Cart>().add(p, 1);
-                        snack(c, '${p['nom']} ajouté au panier');
-                      },
-                      child: const SizedBox(width: 30, height: 30, child: Icon(Icons.add, color: Colors.white, size: 20)),
+                  // « + » : ajoute directement au panier
+                  if (n(p['stock']) > 0)
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: Material(
+                        color: kVert,
+                        shape: const CircleBorder(),
+                        elevation: 3,
+                        shadowColor: const Color(0x5500613A),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () {
+                            final opts = L(p['options']);
+                            c.read<Cart>().add(p, 1, option: opts.isEmpty ? null : opts.first);
+                            snack(c, '${p['nom']} ajouté au panier');
+                          },
+                          child: const SizedBox(width: 36, height: 36, child: Icon(Icons.add, color: Colors.white, size: 22)),
+                        ),
+                      ),
                     ),
-                  ),
                 ]),
-              ]),
             ),
-          ]),
-        ),
+          ),
+          const SizedBox(height: 8),
+          Text('${p['nom']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kSombre)),
+          const SizedBox(height: 2),
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: fcfa(prix), style: const TextStyle(fontWeight: FontWeight.w700, color: kVertFonce, fontSize: 14.5)),
+              if (ancien != null)
+                TextSpan(text: '  ${fcfa(ancien)}', style: const TextStyle(fontSize: 11.5, color: kGris, decoration: TextDecoration.lineThrough)),
+            ]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (lieu.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Row(children: [
+              const Icon(Icons.location_on_outlined, size: 14, color: kGris),
+              const SizedBox(width: 3),
+              Expanded(child: Text(lieuAffiche, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: kGris))),
+            ]),
+          ],
+        ]),
       ),
     );
   }
@@ -950,19 +980,17 @@ class _PDState extends State<ProduitDetail> {
     final stock = n(p['stock']);
     void boutique() => Navigator.push(c, MaterialPageRoute(builder: (_) => BoutiqueProducteur(pr['id'])));
 
+    final categorie = '${M(p['categorie'])['libelle'] ?? ''}';
     return Scaffold(
       backgroundColor: Colors.white,
       body: Column(children: [
         Expanded(
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              // ---------- Grande image sur fond gris arrondi ----------
+              // ---------- Grande image sur fond chaud ----------
               Container(
                 height: MediaQuery.sizeOf(c).height * .44,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE9ECEB),
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(34)),
-                ),
+                color: kFondImage,
                 child: SafeArea(
                   bottom: false,
                   child: Stack(children: [
@@ -977,32 +1005,35 @@ class _PDState extends State<ProduitDetail> {
                       top: 10,
                       child: _BoutonRond(icon: Icons.arrow_back_ios_new, taille: 48, onTap: () => Navigator.maybePop(c)),
                     ),
-                    Positioned(
-                      right: 18,
-                      top: 10,
-                      child: _BoutonRond(
-                        icon: fav ? Icons.favorite : Icons.favorite_border,
-                        couleur: fav ? Colors.red : null,
-                        taille: 48,
-                        onTap: () => c.read<Favs>().toggle(c, p),
-                      ),
-                    ),
                   ]),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+              // ---------- Panneau blanc arrondi qui remonte sur l'image ----------
+              Transform.translate(
+                offset: const Offset(0, -30),
+                child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                ),
+                padding: const EdgeInsets.fromLTRB(22, 26, 22, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  // Nom + prix
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (categorie.isNotEmpty)
+                    Text(categorie.toUpperCase(), style: const TextStyle(fontSize: 11.5, letterSpacing: 1.2, fontWeight: FontWeight.w600, color: kGris)),
+                  const SizedBox(height: 4),
+                  Text('${p['nom']}', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.15, color: kSombre)),
+                  const SizedBox(height: 10),
+                  // Prix (orange) + sélecteur de quantité
+                  Row(children: [
                     Expanded(
-                      child: Text('${p['nom']}', style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.15)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(fcfa(prix), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kVertFonce)),
+                        Text('par ${sel?['libelle'] ?? p['unite']}', style: const TextStyle(fontSize: 12, color: kGris)),
+                      ]),
                     ),
-                    const SizedBox(width: 12),
-                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                      Text(fcfa(prix), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                      Text('par ${sel?['libelle'] ?? p['unite']}', style: const TextStyle(fontSize: 12, color: kGris)),
-                    ]),
+                    _BoutonQte(icon: Icons.remove, clair: true, onTap: q > 1 ? () => setState(() => q--) : null),
+                    SizedBox(width: 38, child: Text('$q', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+                    _BoutonQte(icon: Icons.add, onTap: q < stock ? () => setState(() => q++) : null),
                   ]),
                   const SizedBox(height: 10),
                   // Producteur • localisation
@@ -1019,7 +1050,7 @@ class _PDState extends State<ProduitDetail> {
                         ),
                         if ('${pr['localisation'] ?? ''}'.isNotEmpty) ...[
                           const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('•', style: TextStyle(color: kGris))),
-                          const Icon(Icons.location_on, size: 16, color: Color(0xFFF5B400)),
+                          const Icon(Icons.location_on_outlined, size: 16, color: kVert),
                           const SizedBox(width: 3),
                           Flexible(
                             child: Text('${pr['localisation']}',
@@ -1033,7 +1064,6 @@ class _PDState extends State<ProduitDetail> {
                   const SizedBox(height: 12),
                   // Pastilles vertes
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    if ('${M(p['categorie'])['libelle'] ?? ''}'.isNotEmpty) _Pastille('${M(p['categorie'])['libelle']}'),
                     _Pastille('${p['stock']} ${p['unite']} en stock'),
                     const _Pastille('Livraison à domicile'),
                   ]),
@@ -1060,31 +1090,37 @@ class _PDState extends State<ProduitDetail> {
                   ],
                 ]),
               ),
+              ),
             ]),
           ),
         ),
-        // ---------- Barre du bas : quantité + ajout au panier ----------
+        // ---------- Barre du bas : favori + ajout au panier ----------
         Container(
-          decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: kBord))),
+          decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x122B2A28), blurRadius: 20, offset: Offset(0, -4))]),
           child: SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
               child: Row(children: [
-                Container(
-                  padding: const EdgeInsets.all(5),
-                  decoration: const ShapeDecoration(color: kFond, shape: StadiumBorder()),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    _BoutonQte(icon: Icons.remove, clair: true, onTap: q > 1 ? () => setState(() => q--) : null),
-                    SizedBox(width: 36, child: Text('$q', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
-                    _BoutonQte(icon: Icons.add, onTap: q < stock ? () => setState(() => q++) : null),
-                  ]),
+                Material(
+                  color: kVert,
+                  borderRadius: BorderRadius.circular(18),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => c.read<Favs>().toggle(c, p),
+                    child: SizedBox(
+                      width: 60,
+                      height: 56,
+                      child: Icon(fav ? Icons.favorite : Icons.favorite_border, color: Colors.white, size: 26),
+                    ),
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: SizedBox(
                     height: 56,
                     child: FilledButton(
+                      
                       onPressed: stock <= 0
                           ? null
                           : () {
@@ -1116,8 +1152,8 @@ class _Pastille extends StatelessWidget {
   @override
   Widget build(BuildContext c) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(color: kVertClair, borderRadius: BorderRadius.circular(10)),
-        child: Text(texte, style: const TextStyle(color: kVert, fontSize: 13, fontWeight: FontWeight.w500)),
+        decoration: BoxDecoration(color: kVertClair, borderRadius: BorderRadius.circular(20)),
+        child: Text(texte, style: const TextStyle(color: kVertFonce, fontSize: 12.5, fontWeight: FontWeight.w600)),
       );
 }
 
@@ -1136,13 +1172,13 @@ class _OptionPilule extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
             child: Text(texte,
-                style: TextStyle(fontSize: 15, color: choisi ? kVert : Colors.black87, fontWeight: choisi ? FontWeight.w600 : FontWeight.w400)),
+                style: TextStyle(fontSize: 15, color: choisi ? kVertFonce : kSombre, fontWeight: choisi ? FontWeight.w600 : FontWeight.w400)),
           ),
         ),
       );
 }
 
-/// Bouton rond de quantité : « − » vert clair, « + » vert plein, gris quand inactif.
+/// Bouton rond de quantité : « − » orange clair, « + » orange, gris quand inactif.
 class _BoutonQte extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onTap;
@@ -1150,12 +1186,12 @@ class _BoutonQte extends StatelessWidget {
   const _BoutonQte({required this.icon, required this.onTap, this.clair = false});
   @override
   Widget build(BuildContext c) => Material(
-        color: onTap == null ? const Color(0xFFE2E5E2) : (clair ? const Color(0xFFCDEBCB) : kVert),
+        color: onTap == null ? kBord : (clair ? kVertClair : kVert),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
-          child: SizedBox(width: 42, height: 42, child: Icon(icon, size: 22, color: Colors.white)),
+          child: SizedBox(width: 36, height: 36, child: Icon(icon, size: 20, color: onTap == null ? kGris : (clair ? kVertFonce : Colors.white))),
         ),
       );
 }
@@ -1346,36 +1382,6 @@ class PanierTab extends StatelessWidget {
   }
 }
 
-// ---------- Fenêtre « compte requis » pour les visiteurs ----------
-/// Propose au visiteur de se connecter ou de créer un compte.
-Future<void> demanderCompte(BuildContext c, String message) => showDialog(
-      context: c,
-      builder: (x) => AlertDialog(
-        icon: const Icon(Icons.lock_outline, size: 36),
-        title: const Text('Compte requis', textAlign: TextAlign.center),
-        content: Text(message, textAlign: TextAlign.center),
-        actionsAlignment: MainAxisAlignment.center,
-        actionsOverflowDirection: VerticalDirection.up,
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(x), child: const Text('Plus tard')),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.pop(x);
-              Navigator.push(c, MaterialPageRoute(builder: (_) => const LoginScreen()));
-            },
-            child: const Text('Se connecter'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(x);
-              Navigator.push(c, MaterialPageRoute(builder: (_) => const InscriptionScreen()));
-            },
-            child: const Text('Créer un compte'),
-          ),
-        ],
-      ),
-    );
-
 // ---------- Connexion / Inscription ----------
 void afterAuth(BuildContext c, bool checkout) {
   final nav = Navigator.of(c);
@@ -1433,14 +1439,14 @@ class _LoginState extends State<LoginScreen> {
           onSubmitted: valider == null ? null : (_) => valider(),
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: compact ? 13 : 15),
+            hintStyle: TextStyle(color: kGris, fontSize: compact ? 13 : 15),
             filled: true,
-            fillColor: const Color(0xFFF5F7F6),
+            fillColor: Colors.white,
             isDense: compact,
             contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: compact ? 12 : 16),
             suffixIcon: suffix,
             suffixIconConstraints: compact ? const BoxConstraints(minWidth: 40, minHeight: 40) : null,
-            enabledBorder: bord(Colors.grey.shade300),
+            enabledBorder: bord(kBord),
             focusedBorder: bord(_vert, 2),
           ),
         ),
@@ -1459,10 +1465,8 @@ class _LoginState extends State<LoginScreen> {
       Text('Bon retour\nparmi nous.',
           textAlign: TextAlign.center, style: TextStyle(fontSize: large ? 44 : 26, fontWeight: FontWeight.w800, height: 1.1)),
       SizedBox(height: compact ? 8 : 10),
-      Text('Connectez-vous pour commander vos produits frais et suivre vos livraisons.',
-          textAlign: TextAlign.center, style: TextStyle(fontSize: compact ? 13 : 15, color: Colors.grey.shade700, height: 1.4)),
       SizedBox(height: compact ? 20 : 28),
-      _champ('Adresse e-mail', id, compact: compact, hint: 'exemple@gmail.com (administrateur : nom)', type: TextInputType.emailAddress, action: TextInputAction.next),
+      _champ('Adresse e-mail', id, compact: compact, hint: 'exemple@gmail.com', type: TextInputType.emailAddress, action: TextInputAction.next),
       _champ('Mot de passe', pw,
           compact: compact,
           masque: cache,
@@ -1489,7 +1493,6 @@ class _LoginState extends State<LoginScreen> {
           onPressed: busy ? null : connexion,
           style: FilledButton.styleFrom(
             backgroundColor: _vert,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             textStyle: TextStyle(fontSize: compact ? 15 : 16, fontWeight: FontWeight.bold),
           ),
           child: busy
@@ -1504,26 +1507,17 @@ class _LoginState extends State<LoginScreen> {
           TextButton(onPressed: inscription, child: const Text('Créer un compte', style: TextStyle(fontWeight: FontWeight.bold))),
         ]),
       ),
-      SizedBox(height: compact ? 10 : 18),
-      const Wrap(alignment: WrapAlignment.center, spacing: 18, runSpacing: 8, children: [
-        _BadgeLogin(Icons.phone_android, 'Airtel & Moov Money'),
-        _BadgeLogin(Icons.payments_outlined, 'Paiement à la livraison'),
-        _BadgeLogin(Icons.local_shipping_outlined, 'Suivi en temps réel'),
-      ]),
     ]);
 
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
         titleSpacing: 0,
-        title: const Row(children: [
-          Icon(Icons.eco, size: 24),
-          SizedBox(width: 8),
-          Text('Produits Vivriers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        title: Row(children: [
+          ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset('assets/images/logo.png', width: 30, height: 30)),
+          const SizedBox(width: 10),
+          const Text('Produits Vivriers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         ]),
-        actions: [IconButton(tooltip: 'Adresse du serveur', icon: const Icon(Icons.dns_outlined), onPressed: () => reglerServeur(c))],
       ),
       body: SafeArea(
         child: Center(
@@ -1548,18 +1542,6 @@ class _LoginState extends State<LoginScreen> {
       ),
     );
   }
-}
-
-class _BadgeLogin extends StatelessWidget {
-  final IconData icon;
-  final String texte;
-  const _BadgeLogin(this.icon, this.texte);
-  @override
-  Widget build(BuildContext c) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 18),
-        const SizedBox(width: 6),
-        Text(texte, style: const TextStyle(fontSize: 13)),
-      ]);
 }
 
 // ---------- Validation de commande : zone, créneau, code promo, paiement ----------
@@ -1680,7 +1662,6 @@ class _CheckoutState extends State<Checkout> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const BandeauVerification(),
               const Text('Récapitulatif', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               for (final i in cart.items) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text('${i['qty']} × ${i['nom']}${i['option_label'] != null ? ' (${i['option_label']})' : ''}'), trailing: Text(fcfa(n(i['prix']) * n(i['qty'])))),
               for (final p in cart.packs) ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text('${p['qty']} × ${p['nom']} (pack)'), trailing: Text(fcfa(n(p['prix']) * n(p['qty'])))),
@@ -1727,7 +1708,7 @@ class _CheckoutState extends State<Checkout> {
                 onChanged: (v) => setState(() => mode = v!),
                 child: Column(children: [for (final x in modes.entries) RadioListTile<String>(value: x.key, title: Text(x.value), contentPadding: EdgeInsets.zero)]),
               ),
-              if (mode == 'AIRTEL_MONEY' || mode == 'MOOV_MONEY') tf(tel, 'Numéro de paiement (simulation : refusé si fini par 000)', type: TextInputType.phone),
+              if (mode == 'AIRTEL_MONEY' || mode == 'MOOV_MONEY') tf(tel, 'Numéro Airtel Money ou Moov Money', type: TextInputType.phone),
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
@@ -1753,7 +1734,7 @@ class MesCommandes extends StatelessWidget {
     if (c.watch<Auth>().user == null) return const NeedLogin('Connectez-vous pour voir vos commandes.');
     return Scaffold(
       appBar: AppBar(leading: backBtn(c), title: const Text('Mes commandes')),
-      body: CmdList('/commandes', const {'': 'Toutes', 'EN_ATTENTE_PAIEMENT': 'À payer', 'PAYEE': 'Payées', 'EN_PREPARATION': 'Préparation', 'EN_LIVRAISON': 'En livraison', 'LIVREE': 'Livrées', 'ANNULEE': 'Annulées'}, (m) => ClientCmd(m['id']), (m) => '${M(m['producteur'])['nom_exploitation'] ?? ''}'),
+      body: CmdList('/commandes', const {'': 'Toutes', 'PAYEE': 'Payées', 'EN_PREPARATION': 'Préparation', 'EN_LIVRAISON': 'En livraison', 'LIVREE': 'Livrées', 'ANNULEE': 'Annulées'}, (m) => ClientCmd(m['id']), (m) => '${M(m['producteur'])['nom_exploitation'] ?? ''}'),
     );
   }
 }
@@ -1789,13 +1770,12 @@ class ClientCmd extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext c) => CmdDetail('/commandes/$id/suivi', 'Commande #$id', (x, d, re) {
+  Widget build(BuildContext c) => CmdDetail('/commandes/$id/suivi', 'Ma commande', (x, d, re) {
         final s = d['statut'];
         final remb = M(d['remboursement']);
         final paye = ['ACCEPTE', 'REMBOURSE'].contains(M(d['paiement'])['statut']);
         final codeLiv = '${d['code_livraison'] ?? ''}';
         return [
-          const BandeauVerification(),
           if (codeLiv.isNotEmpty && ['PAYEE', 'EN_PREPARATION', 'PRETE_A_LIVRER', 'EN_LIVRAISON'].contains(s))
             Card(
               color: kVertClair,
@@ -1872,7 +1852,7 @@ class BoutiqueProducteur extends StatelessWidget {
                           ]),
                           if ('${d['description'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 10), Text('${d['description']}')],
                           const SizedBox(height: 10),
-                          Chip(avatar: const Icon(Icons.eco, size: 16), label: Text('${d['nb_produits']} produit(s) en ligne')),
+                          Chip(label: Text('${d['nb_produits']} produit(s) en ligne')),
                           const SizedBox(height: 6),
                           ResumeAvis(M(d['avis'])),
                         ]),
@@ -1884,10 +1864,11 @@ class BoutiqueProducteur extends StatelessWidget {
                   const SliverToBoxAdapter(child: Empty('Aucun produit disponible pour le moment'))
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.all(8),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                     sliver: SliverGrid(
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, childAspectRatio: 1, crossAxisSpacing: 4, mainAxisSpacing: 4),
-                      delegate: SliverChildBuilderDelegate((_, i) => ProduitCard(l[i]), childCount: l.length),
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, childAspectRatio: .66, crossAxisSpacing: 14, mainAxisSpacing: 18),
+                      // La ville du producteur est celle de la boutique ouverte
+                      delegate: SliverChildBuilderDelegate((_, i) => ProduitCard({...l[i], 'producteur': l[i]['producteur'] ?? d}), childCount: l.length),
                     ),
                   ),
               ]),
@@ -1905,7 +1886,7 @@ class _AvisProduit extends StatelessWidget {
         future: Api.i.get('/produits/$id'),
         builder: (_, s) {
           final avis = M(M(s.data)['data'])['avis'];
-          if (avis == null) return const SizedBox.shrink();
+          if (avis == null || n(M(avis)['nombre']) == 0) return const SizedBox.shrink();
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Avis des clients', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
@@ -1913,4 +1894,190 @@ class _AvisProduit extends StatelessWidget {
           ]);
         },
       );
+}
+
+
+// ---------- Tous les produits (« Voir tout » et « Commander ») ----------
+class TousLesProduits extends StatefulWidget {
+  const TousLesProduits({super.key});
+  @override
+  State<TousLesProduits> createState() => _TousState();
+}
+
+class _TousState extends State<TousLesProduits> {
+  static final _cle = CacheApi.cle('/produits', {'par_page': 100, 'tous': 1});
+  List<Map<String, dynamic>> items = [];
+  String? err;
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = CacheApi.immediat(_cle);
+    if (m != null) {
+      items = L(m['data']);
+      loading = false;
+    }
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final tous = <Map<String, dynamic>>[];
+      var page = 1, last = 1;
+      do {
+        final r = await Api.i.get('/produits', {'par_page': 100, 'page': page});
+        tous.addAll(L(r['data']));
+        last = n(r['last_page']).toInt();
+        page++;
+      } while (page <= last);
+      CacheApi.ecrire(_cle, {'data': tous}, disque: false);
+      if (mounted) setState(() { items = tous; err = null; });
+    } on ApiError catch (e) {
+      if (mounted && items.isEmpty) setState(() => err = e.message);
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Scaffold(
+        appBar: AppBar(
+          title: Text(items.isEmpty ? 'Tous les produits' : 'Tous les produits (${items.length})'),
+          actions: const [Padding(padding: EdgeInsets.only(right: 12), child: _BoutonPanier())],
+        ),
+        body: err != null
+            ? ErrV(err!, load)
+            : items.isEmpty && loading
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                    ? const Empty('Aucun produit pour le moment')
+                    : RefreshIndicator(
+                        onRefresh: load,
+                        child: GridView.builder(
+                          padding: const EdgeInsets.all(16),
+                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 220, childAspectRatio: .66, crossAxisSpacing: 14, mainAxisSpacing: 18,
+                          ),
+                          itemCount: items.length,
+                          itemBuilder: (_, i) => ProduitCard(items[i]),
+                        ),
+                      ),
+      );
+}
+
+// ---------- Codes promo : le « Top 5 du jour » et les codes du client ----------
+class CodesPromoScreen extends StatefulWidget {
+  const CodesPromoScreen({super.key});
+  @override
+  State<CodesPromoScreen> createState() => _CodesPromoState();
+}
+
+class _CodesPromoState extends State<CodesPromoScreen> {
+  Map<String, dynamic>? d;
+  String? err;
+
+  @override
+  void initState() {
+    super.initState();
+    if (context.read<Auth>().role == 'client') load();
+  }
+
+  Future<void> load() async {
+    try {
+      final r = M((await Api.i.get('/codes-promo'))['data']);
+      if (mounted) setState(() { d = r; err = null; });
+    } on ApiError catch (e) {
+      if (mounted) setState(() => err = e.message);
+    }
+  }
+
+  String _date(dynamic v) {
+    final p = '${v ?? ''}'.split('T').first.split('-');
+    return p.length == 3 ? '${p[2]}/${p[1]}/${p[0]}' : '';
+  }
+
+  Widget _puce(String t) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.check_circle, size: 18, color: kVert),
+          const SizedBox(width: 8),
+          Expanded(child: Text(t)),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext c) {
+    final client = c.watch<Auth>().role == 'client';
+    final codes = L(d?['codes']);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Codes promo')),
+      body: RefreshIndicator(
+        onRefresh: load,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          Card(
+            color: kVertClair,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Row(children: [
+                  Icon(Icons.emoji_events, color: kAccent, size: 28),
+                  SizedBox(width: 8),
+                  Text('Le Top 5 du jour', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                ]),
+                const SizedBox(height: 8),
+                const Text('Chaque jour, les 5 premiers clients dont la commande payée contient au plus 3 produits gagnent un code promo personnel.'),
+                _puce('5 % de réduction sur le total à payer de votre prochaine commande'),
+                _puce('Code envoyé par email et par SMS, lié à votre compte'),
+                _puce('Valable 30 jours, une seule fois'),
+                if (d != null) ...[
+                  const SizedBox(height: 10),
+                  Text('Places restantes aujourd’hui : ${d!['places_restantes']} sur 5', style: const TextStyle(fontWeight: FontWeight.w700, color: kVertFonce)),
+                ],
+              ]),
+            ),
+          ),
+          const SizedBox(height: 18),
+          if (!client) ...[
+            const Text('Connectez-vous pour participer et retrouver vos codes.', textAlign: TextAlign.center),
+            const SizedBox(height: 10),
+            FilledButton(
+              onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const LoginScreen())),
+              child: const Text('Se connecter / Créer un compte'),
+            ),
+          ] else ...[
+            const Text('Mes codes', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            if (err != null)
+              Text(err!, style: const TextStyle(color: kRouge))
+            else if (d == null)
+              const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
+            else if (codes.isEmpty)
+              const Text('Pas encore de code. Commandez tôt dans la journée (3 produits maximum) pour entrer dans le Top 5 !', style: TextStyle(color: kGris))
+            else
+              for (final x in codes)
+                Card(
+                  child: ListTile(
+                    leading: Icon(Icons.confirmation_number, color: x['utilisable'] == true ? kAccentFonce : kGris),
+                    title: Text('${x['code']}', style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)),
+                    subtitle: Text(x['utilisable'] == true ? '-${n(x['valeur']).toInt()} % · valable jusqu’au ${_date(x['date_fin'])}' : 'Déjà utilisé ou expiré'),
+                    trailing: x['utilisable'] == true
+                        ? IconButton(
+                            tooltip: 'Copier',
+                            icon: const Icon(Icons.copy),
+                            onPressed: () {
+                              Clipboard.setData(ClipboardData(text: '${x['code']}'));
+                              snack(c, 'Code copié : collez-le dans « Code promo » au moment de commander.');
+                            },
+                          )
+                        : null,
+                  ),
+                ),
+          ],
+          const SizedBox(height: 16),
+          const Text('Vous avez un code ? Saisissez-le dans « Code promo » au moment de valider votre commande.', style: TextStyle(color: kGris)),
+        ]),
+      ),
+    );
+  }
 }

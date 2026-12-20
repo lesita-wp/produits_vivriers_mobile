@@ -88,67 +88,6 @@ class _MdpState extends State<MotDePasseOublie> {
 }
 
 // =====================================================================
-//  VÉRIFICATION DE L'EMAIL / DU TÉLÉPHONE
-// =====================================================================
-bool emailVerifie(Map<String, dynamic>? u) => u != null && u['email_verifie_le'] != null;
-
-/// Envoie un code puis demande de le saisir. [canal] : 'email' ou 'telephone'.
-Future<void> verifierCompte(BuildContext c, String canal) async {
-  final auth = c.read<Auth>();
-  String info = '';
-  try {
-    info = '${(await Api.i.post('/me/verification/envoyer', {'canal': canal}))['message']}';
-  } on ApiError catch (e) {
-    if (e.code != 429) {
-      if (c.mounted) snack(c, e.message, err: true);
-      return;
-    }
-    info = e.message;
-  }
-  if (!c.mounted) return;
-  final code = TextEditingController();
-  final saisi = await showDialog<String>(
-    context: c,
-    builder: (x) => AlertDialog(
-      title: Text(canal == 'email' ? 'Vérifier mon email' : 'Vérifier mon téléphone'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(info, style: const TextStyle(color: kGris)),
-        const SizedBox(height: 10),
-        TextField(controller: code, autofocus: true, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Code à 6 chiffres')),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(x), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(x, code.text.trim()), child: const Text('Valider')),
-      ],
-    ),
-  );
-  if (saisi == null || saisi.isEmpty || !c.mounted) return;
-  await run(c, () async {
-    final r = await Api.i.post('/me/verification/confirmer', {'canal': canal, 'code': saisi});
-    auth.rafraichir(M(r['data']));
-  }, ok: canal == 'email' ? 'Email vérifié' : 'Téléphone vérifié');
-}
-
-/// Bandeau affiché tant que l'email n'est pas vérifié (obligatoire pour commander).
-class BandeauVerification extends StatelessWidget {
-  const BandeauVerification({super.key});
-  @override
-  Widget build(BuildContext c) {
-    final u = c.watch<Auth>().user;
-    if (u == null || emailVerifie(u)) return const SizedBox.shrink();
-    return Card(
-      color: const Color(0xFFFFF3E0),
-      child: ListTile(
-        leading: const Icon(Icons.mark_email_unread_outlined, color: Colors.orange),
-        title: const Text('Vérifiez votre adresse email'),
-        subtitle: Text('Un code a été envoyé à ${u['email']}. Il faut le saisir pour pouvoir commander.'),
-        trailing: TextButton(onPressed: () => verifierCompte(c, 'email'), child: const Text('Vérifier')),
-      ),
-    );
-  }
-}
-
-// =====================================================================
 //  SUPPRESSION DU COMPTE
 // =====================================================================
 Future<void> supprimerCompte(BuildContext c) async {
@@ -165,7 +104,7 @@ Future<void> supprimerCompte(BuildContext c) async {
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Annuler')),
-        FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red), onPressed: () => Navigator.pop(x, true), child: const Text('Supprimer')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: kRouge), onPressed: () => Navigator.pop(x, true), child: const Text('Supprimer')),
       ],
     ),
   );
@@ -249,7 +188,7 @@ class _DiscussionState extends State<DiscussionScreen> {
   Widget build(BuildContext c) {
     const roles = {'client': 'Client', 'producteur': 'Producteur', 'livreur': 'Livreur', 'admin': 'Administrateur'};
     return Scaffold(
-      appBar: AppBar(title: Text('Discussion · commande #${widget.idCommande}')),
+      appBar: AppBar(title: const Text('Discussion')),
       body: Column(children: [
         Expanded(
           child: err != null
@@ -329,7 +268,7 @@ class Etoiles extends StatelessWidget {
   @override
   Widget build(BuildContext c) => Row(mainAxisSize: MainAxisSize.min, children: [
         for (var i = 1; i <= 5; i++)
-          Icon(note >= i ? Icons.star : (note >= i - .5 ? Icons.star_half : Icons.star_border), size: taille, color: const Color(0xFFFFB300)),
+          Icon(note >= i ? Icons.star : (note >= i - .5 ? Icons.star_half : Icons.star_border), size: taille, color: kAccent),
         if (nombre != null) ...[const SizedBox(width: 4), Text('${note.toStringAsFixed(1)} ($nombre avis)', style: TextStyle(fontSize: taille * .8, color: kGris))],
       ]);
 }
@@ -341,7 +280,7 @@ class ResumeAvis extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final nb = n(avis['nombre']).toInt();
-    if (nb == 0) return const Text('Pas encore d’avis', style: TextStyle(color: kGris));
+    if (nb == 0) return const SizedBox.shrink(); // aucun avis : on n'affiche rien
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Etoiles(n(avis['moyenne']), nombre: nb),
       for (final a in L(avis['derniers']))
@@ -401,7 +340,7 @@ class _NoterState extends State<NoterCommande> {
 
   @override
   Widget build(BuildContext c) {
-    const icones = {'PRODUIT': Icons.eco, 'PRODUCTEUR': Icons.agriculture, 'LIVREUR': Icons.delivery_dining};
+    const icones = {'PRODUIT': Icons.shopping_basket_outlined, 'PRODUCTEUR': Icons.agriculture, 'LIVREUR': Icons.delivery_dining};
     return Scaffold(
       appBar: AppBar(title: const Text('Donner mon avis')),
       body: !charge
@@ -423,7 +362,7 @@ class _NoterState extends State<NoterCommande> {
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             onPressed: () => setState(() => notes[i] = s),
-                            icon: Icon((notes[i] ?? 0) >= s ? Icons.star : Icons.star_border, color: const Color(0xFFFFB300), size: 30),
+                            icon: Icon((notes[i] ?? 0) >= s ? Icons.star : Icons.star_border, color: kAccent, size: 30),
                           ),
                       ]),
                       TextField(controller: commentaires[i], decoration: const InputDecoration(hintText: 'Un commentaire ? (facultatif)')),
@@ -522,9 +461,8 @@ class GainsLivreur extends StatelessWidget {
               for (final cr in L(d['courses']))
                 ListTile(
                   leading: const Icon(Icons.check_circle, color: kVert),
-                  title: Text('Commande #${cr['id_commande']}'),
-                  subtitle: Text('${M(cr['commande'])['adresse_livraison'] ?? ''}\n${dt(cr['date_effective'])}'),
-                  isThreeLine: true,
+                  title: Text('Livraison du ${dt(cr['date_effective'])}'),
+                  subtitle: Text('${M(cr['commande'])['adresse_livraison'] ?? ''}'),
                   trailing: Text(fcfa(cr['gain_livreur']), style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
             ]),

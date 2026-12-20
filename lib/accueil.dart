@@ -71,9 +71,9 @@ class _VitrineState extends State<VitrineFlottante> {
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
                         colors: [
-                          const Color(0xFFFFF3C4).withValues(alpha: .95),
-                          const Color(0xFFFFD54F).withValues(alpha: .45),
-                          const Color(0xFFFFD54F).withValues(alpha: 0),
+                          kAccentClair.withValues(alpha: .95),
+                          kAccent.withValues(alpha: .35),
+                          kAccent.withValues(alpha: 0),
                         ],
                         stops: const [0, .45, 1],
                       ),
