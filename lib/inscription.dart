@@ -49,6 +49,19 @@ class _InscriptionState extends State<InscriptionScreen> {
   ]);
   final files = <String, XFile>{};
   bool cache = true, busy = false;
+  String? province;
+  String typeVehicule = 'MOTO';
+
+  Widget _liste(String label, String? valeur, Map<String, String> choix, ValueChanged<String?> changer, {String? aide}) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: DropdownButtonFormField<String>(
+          initialValue: valeur,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: label, helperText: aide, helperMaxLines: 2, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+          items: [for (final e in choix.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+          onChanged: changer,
+        ),
+      );
 
   /// Champs propres à chaque profil.
   List<String> get extra => switch (role) {
@@ -83,6 +96,7 @@ class _InscriptionState extends State<InscriptionScreen> {
     }
     if (k['password']!.text.length < 8) return snack(context, 'Le mot de passe doit contenir au moins 8 caractères', err: true);
     if (k['password']!.text != k['password_confirmation']!.text) return snack(context, 'Les mots de passe ne correspondent pas', err: true);
+    if (role != 'client' && province == null) return snack(context, 'Choisissez votre province', err: true);
     for (final d in docs.where((d) => d != 'carte_producteur' && d != 'carte_livreur')) {
       if (files[d] == null) return snack(context, 'Document manquant : ${docLabels[d]}', err: true);
     }
@@ -91,6 +105,8 @@ class _InscriptionState extends State<InscriptionScreen> {
     final champs = {
       'role': role,
       for (final f in ['prenom', 'nom', 'email', 'telephone', ...extra, 'password', 'password_confirmation']) f: k[f]!.text.trim(),
+      if (role != 'client') 'province': province!,
+      if (role == 'livreur') 'type_vehicule': typeVehicule,
     };
     final fichiers = {for (final d in docs) if (files[d] != null) d: files[d]!};
 
@@ -110,7 +126,7 @@ class _InscriptionState extends State<InscriptionScreen> {
         'prenom': 'Prénom', 'nom': 'Nom', 'email': 'Adresse e-mail', 'telephone': 'Téléphone',
         'ville': 'Ville', 'quartier': 'Quartier', 'repere': 'Adresse détaillée',
         'nom_exploitation': 'Nom de l’exploitation', 'localisation': 'Localisation du dépôt',
-        'vehicule': 'Type de véhicule', 'password': 'Mot de passe',
+        'vehicule': 'Mon véhicule', 'password': 'Mot de passe',
       }[f] ?? f;
 
   @override
@@ -169,11 +185,19 @@ class _InscriptionState extends State<InscriptionScreen> {
                   ],
                   if (role == 'producteur') ...[
                     _Champ('Nom de l’exploitation', k['nom_exploitation']!, hint: 'Ex : Coopérative les Jardins d’Akanda'),
-                    _Champ('Ville ou province', k['ville']!, hint: 'Ex : Libreville, Oyem, Franceville…'),
+                    _Champ('Ville', k['ville']!, hint: 'Ex : Libreville, Oyem, Franceville…'),
+                    _liste('Province', province, {for (final p in provinces) p: p}, (v) => setState(() => province = v),
+                        aide: 'Vos commandes sont livrées par les livreurs de votre province.'),
                     _Champ('Localisation du dépôt', k['localisation']!, hint: 'Quartier ou village de l’exploitation'),
                     _Champ('Description (facultatif)', k['description']!, lignes: 3, hint: 'Ce que vous cultivez, vos méthodes…'),
                   ],
-                  if (role == 'livreur') _Champ('Type de véhicule', k['vehicule']!, hint: 'Moto, voiture, tricycle…'),
+                  if (role == 'livreur') ...[
+                    _liste('Type de véhicule', typeVehicule, typesVehicule, (v) => setState(() => typeVehicule = v ?? 'MOTO'),
+                        aide: 'Les commandes en gros (sacs…) vont aux livreurs qui ont un véhicule.'),
+                    _Champ('Mon véhicule', k['vehicule']!, hint: 'Ex : moto Haojue, Toyota Hilux…'),
+                    _liste('Province où je livre', province, {for (final p in provinces) p: p}, (v) => setState(() => province = v),
+                        aide: 'Vous livrez uniquement les producteurs de votre province.'),
+                  ],
 
                   // ---------- Documents (producteur / livreur) ----------
                   if (docs.isNotEmpty) ...[

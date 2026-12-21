@@ -18,7 +18,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => Favs()),
       ],
       child: MaterialApp(
-        title: 'Produits Vivriers',
+        title: 'VivriersGo',
         debugShowCheckedModeBanner: false,
         navigatorKey: navKey,
         scaffoldMessengerKey: msgKey,

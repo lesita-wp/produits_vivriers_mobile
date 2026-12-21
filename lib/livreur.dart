@@ -23,6 +23,8 @@ class Courses extends StatelessWidget {
                 appBar: AppBar(leading: backBtn(c), title: Text(histo ? 'Livraisons effectuées' : 'Courses à effectuer')),
         body: Column(children: [
           if (!histo) const StatutBanner(),
+          if (!histo) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: BandeauAbonnement()),
+          if (!histo) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: BandeauReversement()),
           Expanded(
             child: AsyncV<List<Map<String, dynamic>>>(
               loader: () async {
@@ -40,8 +42,8 @@ class Courses extends StatelessWidget {
                           Card(
                             child: ListTile(
                               title: Text('Livraison pour ${nm(M(M(M(m['commande'])['client'])['user']))}'),
-                              subtitle: Text('${M(m['commande'])['adresse_livraison'] ?? ''}\n'
-                                  '${m['perissable'] == true ? '❄ Périssable · ' : ''}Gain : ${fcfa(m['gain_estime'])}'),
+                              subtitle: Text('Récupérer chez ${M(M(m['commande'])['producteur'])['nom_exploitation'] ?? ''} → ${M(m['commande'])['adresse_livraison'] ?? ''}\n'
+                                  '${M(m['commande'])['type_livraison'] == 'VEHICULE' ? '🚚 Véhicule · ${M(m['commande'])['nb_tours'] ?? 1} tour(s) · ' : ''}${m['perissable'] == true ? '❄ Périssable · ' : ''}Gain : ${fcfa(m['gain_estime'])}'),
                               isThreeLine: true,
                               trailing: SChip('${m['statut']}'),
                               onTap: () async {
@@ -79,6 +81,9 @@ class LivDetail extends StatelessWidget {
           final pa = M(cmd['paiement']);
           final aEncaisser = pa['mode'] == 'ESPECES' && pa['statut'] == 'EN_ATTENTE';
           final adresse = '${cmd['adresse_livraison'] ?? ''}';
+          final pr = M(cmd['producteur']), pu = M(pr['user']);
+          final telProd = '${pu['telephone'] ?? ''}';
+          final retrait = [pr['localisation'], pr['ville'], pr['province']].where((e) => '${e ?? ''}'.trim().isNotEmpty).join(', ');
 
           // La position n'est partagée que pendant la course.
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -90,6 +95,40 @@ class LivDetail extends StatelessWidget {
           });
 
           return [
+            // Où récupérer les produits : toutes les infos du producteur
+            if (pr.isNotEmpty)
+              Card(
+                color: kVertClair,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('1. Récupérer les produits chez le producteur', style: TextStyle(fontWeight: FontWeight.w800, color: kVertFonce)),
+                    const SizedBox(height: 6),
+                    Text('${pr['nom_exploitation'] ?? ''}${nm(pu).isNotEmpty ? ' (${nm(pu)})' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (retrait.isNotEmpty) Text('Adresse : $retrait'),
+                    if (telProd.isNotEmpty) Text('Téléphone : $telProd'),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      if (telProd.isNotEmpty && !estMonNumero(x, telProd))
+                        FilledButton.tonalIcon(icon: const Icon(Icons.call), label: const Text('Appeler le producteur'), onPressed: () => appeler(x, telProd)),
+                      if (retrait.isNotEmpty && (s == 'ASSIGNEE' || s == 'ACCEPTEE' || s == 'PLANIFIEE'))
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.directions),
+                          label: const Text('Itinéraire'),
+                          onPressed: () => launchUrl(Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(retrait)}'), mode: LaunchMode.externalApplication),
+                        ),
+                    ]),
+                  ]),
+                ),
+              ),
+            if (cmd['type_livraison'] == 'VEHICULE')
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.local_shipping, color: kVert),
+                  title: Text('Commande en gros : ${cmd['nb_tours'] ?? 1} tour(s) en véhicule'),
+                  subtitle: const Text('Prévoyez plusieurs allers-retours si tout ne tient pas en une fois.'),
+                ),
+              ),
             Card(
               child: ListTile(
                 leading: Icon(aEncaisser ? Icons.payments : Icons.check_circle),
@@ -110,7 +149,7 @@ class LivDetail extends StatelessWidget {
             if (adresse.isNotEmpty && (s == 'ACCEPTEE' || s == 'EN_COURS'))
               OutlinedButton.icon(
                 icon: const Icon(Icons.directions),
-                label: const Text('Itinéraire vers le client'),
+                label: const Text('2. Itinéraire vers le client'),
                 onPressed: () => launchUrl(
                   Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(adresse)}'),
                   mode: LaunchMode.externalApplication,

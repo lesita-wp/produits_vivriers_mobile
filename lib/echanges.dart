@@ -1,5 +1,5 @@
 // Comptes (mot de passe oublié, vérification, suppression), messagerie, avis,
-// reçu PDF, preuve de livraison, gains du livreur, versements aux producteurs.
+// reçu PDF, preuve de livraison, gains du livreur, abonnement et portefeuille (producteurs, livreurs).
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -23,7 +23,7 @@ class _MdpState extends State<MotDePasseOublie> {
   bool codeEnvoye = false, busy = false;
 
   Future<void> envoyer() async {
-    if (id.text.trim().isEmpty) return snack(context, 'Saisissez votre email ou votre numéro de téléphone', err: true);
+    if (id.text.trim().isEmpty) return snack(context, 'Saisissez l’adresse email de votre compte', err: true);
     setState(() => busy = true);
     String? msg;
     final ok = await run(context, () async => msg = '${(await Api.i.post('/mot-de-passe/oublie', {'identifiant': id.text.trim()}))['message']}');
@@ -63,16 +63,16 @@ class _MdpState extends State<MotDePasseOublie> {
                 const SizedBox(height: 10),
                 Text(
                   codeEnvoye
-                      ? 'Saisissez le code à 6 chiffres reçu, puis choisissez un nouveau mot de passe.'
-                      : 'Indiquez l’email ou le numéro de téléphone de votre compte. Nous vous envoyons un code pour choisir un nouveau mot de passe.',
+                      ? 'Saisissez le code à 6 chiffres reçu dans votre boîte email (regardez aussi dans les spams), puis choisissez un nouveau mot de passe.'
+                      : 'Indiquez l’email de votre compte. Nous vous envoyons par email un code pour choisir un nouveau mot de passe.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: kGris),
                 ),
                 const SizedBox(height: 18),
-                TextField(controller: id, enabled: !codeEnvoye, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email ou téléphone', prefixIcon: Icon(Icons.alternate_email))),
+                TextField(controller: id, enabled: !codeEnvoye, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Adresse email du compte', prefixIcon: Icon(Icons.alternate_email))),
                 if (codeEnvoye) ...[
                   const SizedBox(height: 12),
-                  TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Code reçu', prefixIcon: Icon(Icons.pin))),
+                  TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: 'Code reçu par email', prefixIcon: Icon(Icons.pin))),
                   TextField(controller: pw, obscureText: true, decoration: const InputDecoration(labelText: 'Nouveau mot de passe (8 caractères min.)', prefixIcon: Icon(Icons.lock))),
                   const SizedBox(height: 12),
                   TextField(controller: pw2, obscureText: true, decoration: const InputDecoration(labelText: 'Confirmer le mot de passe', prefixIcon: Icon(Icons.lock_outline))),
@@ -454,7 +454,17 @@ class GainsLivreur extends StatelessWidget {
               ]),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text('Vous touchez ${n(d['part_pct']).round()} % des frais de livraison de chaque course livrée.', style: const TextStyle(color: kGris)),
+                child: Text('Vous touchez ${n(d['part_pct']).round()} % des frais de livraison de chaque course livrée : l’argent arrive dans votre portefeuille.', style: const TextStyle(color: kGris)),
+              ),
+              const BandeauAbonnement(),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.account_balance_wallet, color: kVert),
+                  title: const Text('Mon portefeuille'),
+                  subtitle: const Text('Retirer mon argent, reverser les espèces encaissées'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(x, MaterialPageRoute(builder: (_) => const PortefeuilleScreen())),
+                ),
               ),
               const Text('Dernières courses', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               if (L(d['courses']).isEmpty) const Empty('Aucune course livrée pour le moment'),
@@ -472,126 +482,386 @@ class GainsLivreur extends StatelessWidget {
 }
 
 // =====================================================================
-//  VERSEMENTS (producteur)
+//  ABONNEMENT (producteur : 20 000 FCFA / mois, livreur : 10 000 FCFA / mois)
 // =====================================================================
-const modesVersement = {'AIRTEL_MONEY': 'Airtel Money', 'MOOV_MONEY': 'Moov Money', 'VIREMENT': 'Virement', 'ESPECES': 'Espèces'};
+const modesMobile = {'AIRTEL_MONEY': 'Airtel Money', 'MOOV_MONEY': 'Moov Money'};
 
-class VersementsProducteur extends StatelessWidget {
-  const VersementsProducteur({super.key});
+/// Bandeau rappelant l'état de l'abonnement (rien pour les clients et l'admin).
+class BandeauAbonnement extends StatelessWidget {
+  const BandeauAbonnement({super.key});
+  @override
+  Widget build(BuildContext c) {
+    final u = M(c.watch<Auth>().user);
+    final ab = M(u['abonnement']);
+    final profil = M(u[u['role']]);
+    if (ab.isEmpty || profil['statut'] != 'VALIDE') return const SizedBox.shrink();
+    final ok = ab['a_jour'] == true;
+    final bientot = ok && n(ab['jours_restants']) <= 5;
+    if (ok && !bientot) return const SizedBox.shrink();
+    return Card(
+      color: ok ? kAccentClair : kRougeClair,
+      child: ListTile(
+        leading: Icon(Icons.workspace_premium, color: ok ? kAccentFonce : kRouge),
+        title: Text(ok ? 'Abonnement : plus que ${n(ab['jours_restants']).round()} jour(s)' : 'Abonnement pas à jour', style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(ok ? 'Pensez à le renouveler pour garder l’accès.' : 'Vous n’avez plus accès à la plateforme. Payez votre abonnement pour continuer.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AbonnementScreen())),
+      ),
+    );
+  }
+}
+
+class AbonnementScreen extends StatefulWidget {
+  const AbonnementScreen({super.key});
+  @override
+  State<AbonnementScreen> createState() => _AbonnementState();
+}
+
+class _AbonnementState extends State<AbonnementScreen> {
+  int r = 0, mois = 1;
+  String mode = 'AIRTEL_MONEY';
+  final tel = TextEditingController();
+  bool busy = false;
+
+  Future<void> payer(num tarif) async {
+    if (tel.text.trim().isEmpty) return snack(context, 'Saisissez le numéro qui paie', err: true);
+    final auth = context.read<Auth>();
+    setState(() => busy = true);
+    final ok = await run(context, () async {
+      await Api.i.post('/me/abonnement', {'nb_mois': mois, 'mode': mode, 'telephone': tel.text.trim()});
+      auth.rafraichir(M((await Api.i.get('/me'))['data']));
+    }, ok: 'Abonnement payé : merci !');
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (ok) r++;
+    });
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
-        appBar: AppBar(title: const Text('Mes versements')),
+        appBar: AppBar(title: const Text('Mon abonnement')),
         body: AsyncV<Map<String, dynamic>>(
-          loader: () async => M((await Api.i.get('/producteur/versements'))['data']),
-          builder: (x, d, re) => RefreshIndicator(
-            onRefresh: re,
-            child: ListView(padding: const EdgeInsets.all(12), children: [
-              GridView.count(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), crossAxisCount: 2, childAspectRatio: 1.6, children: [
-                Kpi('Reste à recevoir', fcfa(d['reste_a_recevoir']), Icons.hourglass_bottom),
-                Kpi('Déjà reçu', fcfa(d['deja_verse']), Icons.savings),
-                Kpi('Ventes livrées', fcfa(d['ventes_livrees']), Icons.local_shipping),
-                Kpi('Net après commission', fcfa(d['net_du']), Icons.payments),
-              ]),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text('La plateforme garde ${n(d['commission_pct']).round()} % de commission. Les commandes remboursées au client ne sont pas reversées.', style: const TextStyle(color: kGris)),
-              ),
-              const Text('Ce que pensent vos clients', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: ResumeAvis(M(d['note']))),
-              const Text('Versements reçus', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-              if (L(d['versements']).isEmpty) const Empty('Aucun versement pour le moment'),
-              for (final v in L(d['versements']))
-                ListTile(
-                  leading: const Icon(Icons.call_received, color: kVert),
-                  title: Text(fcfa(v['montant'])),
-                  subtitle: Text('${modesVersement[v['mode']] ?? v['mode']}${'${v['reference'] ?? ''}'.isEmpty ? '' : ' · réf. ${v['reference']}'}\n${dt(v['created_at'])}'),
-                  isThreeLine: true,
+          key: ValueKey(r),
+          loader: () async => M((await Api.i.get('/me/abonnement'))['data']),
+          builder: (x, d, re) {
+            final tarif = n(d['tarif_mensuel']);
+            final ok = d['a_jour'] == true;
+            final durees = L(d['durees']).isEmpty ? [1, 2, 3, 5, 6, 12] : (d['durees'] as List).map((e) => n(e).toInt()).toList();
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              Card(
+                color: ok ? kVertClair : kRougeClair,
+                child: ListTile(
+                  leading: Icon(ok ? Icons.verified : Icons.block, color: ok ? kVert : kRouge),
+                  title: Text(ok ? 'Abonnement à jour' : 'Abonnement pas à jour', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  subtitle: Text(ok
+                      ? 'Valable jusqu’au ${jour(d['date_fin'])} (${n(d['jours_restants']).round()} jour(s)).'
+                      : 'Sans abonnement à jour, vous n’avez plus accès à la plateforme.'),
                 ),
-            ]),
-          ),
+              ),
+              const SizedBox(height: 8),
+              Text('Tarif : ${fcfa(tarif)} par mois. Payez pour 1 mois ou plusieurs d’un coup : le prix est multiplié par le nombre de mois.', style: const TextStyle(color: kGris, height: 1.4)),
+              const SizedBox(height: 16),
+              const Text('Combien de mois ?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final m in durees) ChoiceChip(label: Text(m == 12 ? '1 an' : '$m mois'), selected: mois == m, onSelected: (_) => setState(() => mois = m)),
+              ]),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: mode,
+                decoration: const InputDecoration(labelText: 'Payer avec'),
+                items: [for (final e in modesMobile.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (v) => setState(() => mode = v ?? mode),
+              ),
+              const SizedBox(height: 12),
+              tf(tel, 'Numéro qui paie', type: TextInputType.phone),
+              SizedBox(
+                height: 50,
+                child: FilledButton(
+                  onPressed: busy ? null : () => payer(tarif),
+                  child: Text('Payer ${fcfa(tarif * mois)} (${mois == 12 ? '1 an' : '$mois mois'})'),
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text('Mes paiements', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              if (L(d['historique']).isEmpty) const Empty('Aucun paiement pour le moment'),
+              for (final h in L(d['historique']))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.receipt_long, color: kVert),
+                  title: Text('${h['nb_mois']} mois · ${h['mode'] == 'OFFERT' ? 'offert' : fcfa(h['montant'])}'),
+                  subtitle: Text('Du ${jour(h['date_debut'])} au ${jour(h['date_fin'])}'),
+                ),
+            ]);
+          },
         ),
       );
 }
 
 // =====================================================================
-//  VERSEMENTS (administrateur)
+//  PORTEFEUILLE (producteur et livreur) : l'argent des ventes et des courses
 // =====================================================================
-class VersementsAdmin extends StatelessWidget {
-  const VersementsAdmin({super.key});
+const libellesMouvement = {
+  'VENTE': 'Vente', 'LIVRAISON': 'Course', 'ESPECES': 'Espèces encaissées', 'REMBOURSEMENT': 'Remboursement client',
+  'RETRAIT': 'Retrait', 'DEPOT': 'Espèces reversées', 'REPRISE': 'Solde repris',
+};
 
-  Future<void> verser(BuildContext c, Map<String, dynamic> p, Future<void> Function() re) async {
-    final montant = TextEditingController(text: '${n(p['reste_a_verser']).round()}');
-    final ref = TextEditingController();
+class PortefeuilleScreen extends StatefulWidget {
+  const PortefeuilleScreen({super.key});
+  @override
+  State<PortefeuilleScreen> createState() => _PortefeuilleState();
+}
+
+class _PortefeuilleState extends State<PortefeuilleScreen> {
+  int r = 0;
+
+  Future<void> operation(BuildContext c, {required bool retrait, required num solde}) async {
+    final montant = TextEditingController(text: retrait ? (solde > 0 ? '${solde.round()}' : '') : '${(-solde).round()}');
+    final tel = TextEditingController(text: '${M(c.read<Auth>().user)['telephone'] ?? ''}');
     String mode = 'AIRTEL_MONEY';
     final ok = await showDialog<bool>(
       context: c,
       builder: (x) => StatefulBuilder(
         builder: (x, set) => AlertDialog(
-          title: Text('Verser à ${p['nom_exploitation']}'),
+          title: Text(retrait ? 'Retirer mon argent' : 'Reverser les espèces'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: montant, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Montant versé (FCFA)')),
+            TextField(controller: montant, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Montant (FCFA)')),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: mode,
-              decoration: const InputDecoration(labelText: 'Moyen de paiement'),
-              items: [for (final e in modesVersement.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              decoration: const InputDecoration(labelText: 'Compte'),
+              items: [for (final e in modesMobile.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
               onChanged: (v) => set(() => mode = v ?? mode),
             ),
             const SizedBox(height: 10),
-            TextField(controller: ref, decoration: const InputDecoration(labelText: 'Référence de la transaction (facultatif)')),
+            TextField(controller: tel, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Numéro')),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Annuler')),
-            FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Enregistrer')),
+            FilledButton(onPressed: () => Navigator.pop(x, true), child: Text(retrait ? 'Retirer' : 'Reverser')),
           ],
         ),
       ),
     );
     if (ok != true || !c.mounted) return;
-    await call(
+    final fait = await run(
       c,
-      () => Api.i.post('/admin/versements', {'id_producteur': p['id_producteur'], 'montant': num.tryParse(montant.text.trim()) ?? 0, 'mode': mode, 'reference': ref.text.trim()}),
-      re,
-      'Versement enregistré : le producteur est prévenu',
+      () => Api.i.post(retrait ? '/me/portefeuille/retrait' : '/me/portefeuille/depot', {'montant': num.tryParse(montant.text.trim()) ?? 0, 'mode': mode, 'telephone': tel.text.trim()}),
+      ok: retrait ? 'Retrait effectué' : 'Espèces reversées',
     );
+    if (fait && mounted) setState(() => r++);
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final producteur = c.watch<Auth>().role == 'producteur';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mon portefeuille')),
+      body: AsyncV<Map<String, dynamic>>(
+        key: ValueKey(r),
+        loader: () async => M((await Api.i.get('/me/portefeuille'))['data']),
+        builder: (x, d, re) {
+          final solde = n(d['solde']);
+          return RefreshIndicator(
+            onRefresh: re,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              Card(
+                color: solde < 0 ? kRougeClair : kVertClair,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(children: [
+                    Text(solde < 0 ? 'À reverser' : 'Mon solde', style: const TextStyle(color: kGris)),
+                    const SizedBox(height: 4),
+                    Text(fcfa(solde.abs()), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: solde < 0 ? kRouge : kVertFonce)),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                producteur
+                    ? 'Quand une commande est livrée, le prix de vos produits arrive ici. La plateforme ne prend aucune commission. Retirez votre argent quand vous voulez.'
+                    : 'Quand une course payée en ligne est livrée, les frais de livraison arrivent ici. Si le client paie en espèces, vous gardez vos frais et vous reversez la part du producteur par mobile money dans l’heure.',
+                style: const TextStyle(color: kGris, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.call_made),
+                label: const Text('Retirer mon argent'),
+                onPressed: solde > 0 ? () => operation(x, retrait: true, solde: solde) : null,
+              ),
+              if (!producteur) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('Argent des espèces à reverser'),
+                  onPressed: () => Navigator.push(x, MaterialPageRoute(builder: (_) => const ReversementsScreen())),
+                ),
+              ],
+              if (producteur && L(d['reversements']).isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const Text('Ventes payées en espèces', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                const Text('Le livreur vous envoie votre part par mobile money dans l’heure qui suit la livraison.', style: TextStyle(color: kGris, fontSize: 12.5)),
+                for (final v in L(d['reversements']))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(v['statut'] == 'PAYE' ? Icons.check_circle : Icons.hourglass_top, color: v['statut'] == 'PAYE' ? kVert : kAccentFonce),
+                    title: Text('${fcfa(v['montant'])} · ${v['nom_livreur'] ?? 'livreur'}'),
+                    subtitle: Text(v['statut'] == 'PAYE'
+                        ? 'Reçu le ${dt(v['paye_le'])} par ${modesMobile[v['mode']] ?? v['mode']} (réf. ${v['reference']})'
+                        : 'En attente, à verser avant ${dt(v['echeance'])} · tél. livreur ${v['telephone_livreur'] ?? ''}'),
+                  ),
+              ],
+              if (producteur && M(d['note']).isNotEmpty) ...[
+                const SizedBox(height: 20),
+                const Text('Ce que pensent vos clients', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: ResumeAvis(M(d['note']))),
+              ],
+              const SizedBox(height: 20),
+              const Text('Historique', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              if (L(d['mouvements']).isEmpty) const Empty('Aucun mouvement pour le moment'),
+              for (final m in L(d['mouvements']))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(n(m['montant']) >= 0 ? Icons.add_circle_outline : Icons.remove_circle_outline, color: n(m['montant']) >= 0 ? kVert : kRouge),
+                  title: Text(libellesMouvement[m['type']] ?? '${m['type']}'),
+                  subtitle: Text('${m['libelle'] ?? ''}\n${dt(m['created_at'])}'),
+                  isThreeLine: true,
+                  trailing: Text('${n(m['montant']) >= 0 ? '+' : '-'} ${fcfa(n(m['montant']).abs())}', style: TextStyle(fontWeight: FontWeight.w700, color: n(m['montant']) >= 0 ? kVertFonce : kRouge)),
+                ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// =====================================================================
+//  ESPÈCES : le livreur reverse la part du producteur par mobile money (dans l'heure)
+// =====================================================================
+/// Bandeau du livreur : argent à reverser aux producteurs (rouge si le délai est dépassé).
+class BandeauReversement extends StatefulWidget {
+  const BandeauReversement({super.key});
+  @override
+  State<BandeauReversement> createState() => _BandeauReversementState();
+}
+
+class _BandeauReversementState extends State<BandeauReversement> {
+  List<Map<String, dynamic>> attente = [];
+
+  @override
+  void initState() {
+    super.initState();
+    charger();
+  }
+
+  Future<void> charger() async {
+    try {
+      final d = M((await Api.i.get('/me/reversements'))['data']);
+      if (mounted) setState(() => attente = L(d['reversements']).where((r) => r['statut'] == 'EN_ATTENTE').toList());
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    if (attente.isEmpty) return const SizedBox.shrink();
+    final retard = attente.any((r) => r['en_retard'] == true);
+    final total = attente.fold<num>(0, (a, r) => a + n(r['montant']));
+    return Card(
+      color: retard ? kRougeClair : kAccentClair,
+      child: ListTile(
+        leading: Icon(retard ? Icons.block : Icons.payments_outlined, color: retard ? kRouge : kAccentFonce),
+        title: Text(retard ? 'Compte bloqué : reversez ${fcfa(total)}' : 'À reverser au producteur : ${fcfa(total)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(retard ? 'Le délai d’1 heure est dépassé. Payez pour débloquer votre compte.' : 'Avant ${dt(attente.first['echeance'])}, sinon votre compte sera bloqué.'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          await Navigator.push(c, MaterialPageRoute(builder: (_) => const ReversementsScreen()));
+          charger();
+        },
+      ),
+    );
+  }
+}
+
+class ReversementsScreen extends StatefulWidget {
+  const ReversementsScreen({super.key});
+  @override
+  State<ReversementsScreen> createState() => _ReversementsState();
+}
+
+class _ReversementsState extends State<ReversementsScreen> {
+  int r = 0;
+
+  Future<void> reverser(BuildContext c, Map<String, dynamic> v) async {
+    final tel = TextEditingController(text: '${M(c.read<Auth>().user)['telephone'] ?? ''}');
+    String mode = 'AIRTEL_MONEY';
+    final ok = await showDialog<bool>(
+      context: c,
+      builder: (x) => StatefulBuilder(
+        builder: (x, set) => AlertDialog(
+          title: Text('Envoyer ${fcfa(v['montant'])}'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('À : ${v['nom_exploitation'] ?? 'producteur'}\nNuméro du producteur : ${v['telephone_producteur'] ?? '-'}'),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              initialValue: mode,
+              decoration: const InputDecoration(labelText: 'Payer avec'),
+              items: [for (final e in modesMobile.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              onChanged: (m) => set(() => mode = m ?? mode),
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: tel, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mon numéro qui paie')),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(x, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(x, true), child: const Text('Envoyer')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !c.mounted) return;
+    final fait = await run(c, () => Api.i.post('/me/reversements/${v['id_reversement']}/payer', {'mode': mode, 'telephone': tel.text.trim()}),
+        ok: 'Argent envoyé : le producteur est prévenu');
+    if (fait && mounted) setState(() => r++);
   }
 
   @override
   Widget build(BuildContext c) => Scaffold(
-        appBar: AppBar(title: const Text('Versements aux producteurs')),
+        appBar: AppBar(title: const Text('Argent à reverser')),
         body: AsyncV<Map<String, dynamic>>(
-          loader: () async => M((await Api.i.get('/admin/finances'))['data']),
-          builder: (x, d, re) {
-            final ps = L(d['producteurs']);
-            final t = M(d['totaux']);
-            return RefreshIndicator(
-              onRefresh: re,
-              child: ListView(padding: const EdgeInsets.all(12), children: [
+          key: ValueKey(r),
+          loader: () async => M((await Api.i.get('/me/reversements'))['data']),
+          builder: (x, d, re) => RefreshIndicator(
+            onRefresh: re,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              if (d['bloque'] == true)
+                const Card(
+                  color: kRougeClair,
+                  child: ListTile(
+                    leading: Icon(Icons.block, color: kRouge),
+                    title: Text('Compte bloqué', style: TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text('Vous n’avez pas reversé l’argent au producteur dans l’heure. Envoyez-le ci-dessous pour débloquer votre compte.'),
+                  ),
+                ),
+              const Text('Quand le client paie en espèces, vous gardez vos frais de livraison et vous envoyez la part du producteur par mobile money, dans l’heure qui suit la livraison. Le producteur est prévenu dès que l’argent est envoyé.',
+                  style: TextStyle(color: kGris, height: 1.4)),
+              const SizedBox(height: 12),
+              if (L(d['reversements']).isEmpty) const Empty('Rien à reverser pour le moment'),
+              for (final v in L(d['reversements']))
                 Card(
                   child: ListTile(
-                    leading: const Icon(Icons.account_balance, color: kVert),
-                    title: Text('Reste à verser : ${fcfa(t['reste_a_verser'])}'),
-                    subtitle: Text('Déjà versé : ${fcfa(t['deja_verse'])}'),
+                    leading: Icon(v['statut'] == 'PAYE' ? Icons.check_circle : (v['en_retard'] == true ? Icons.block : Icons.hourglass_top),
+                        color: v['statut'] == 'PAYE' ? kVert : (v['en_retard'] == true ? kRouge : kAccentFonce)),
+                    title: Text('${fcfa(v['montant'])} → ${v['nom_exploitation'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(v['statut'] == 'PAYE'
+                        ? 'Envoyé le ${dt(v['paye_le'])} (réf. ${v['reference']})'
+                        : '${v['en_retard'] == true ? 'En retard ! ' : ''}À envoyer avant ${dt(v['echeance'])} · tél. ${v['telephone_producteur'] ?? '-'}'),
+                    trailing: v['statut'] == 'PAYE' ? null : FilledButton(onPressed: () => reverser(x, v), child: const Text('Envoyer')),
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Faites le transfert (Airtel Money, Moov Money, virement…), puis enregistrez-le ici : le producteur voit son solde et reçoit une notification.', style: TextStyle(color: kGris)),
-                ),
-                if (ps.isEmpty) const Empty('Aucune vente pour le moment'),
-                for (final p in ps)
-                  Card(
-                    child: ListTile(
-                      title: Text('${p['nom_exploitation']}'),
-                      subtitle: Text('Net dû : ${fcfa(p['net_a_reverser'])} · versé : ${fcfa(p['deja_verse'])}'),
-                      trailing: n(p['reste_a_verser']) > 0
-                          ? FilledButton.tonal(onPressed: () => verser(x, p, re), child: Text(fcfa(p['reste_a_verser'])))
-                          : const Icon(Icons.check_circle, color: kVert),
-                    ),
-                  ),
-              ]),
-            );
-          },
+            ]),
+          ),
         ),
       );
 }

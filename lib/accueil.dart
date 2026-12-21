@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'core.dart';
 import 'visitor.dart';
 
-// ---------- Vitrine flottante : produits détourés qui lévitent devant un halo ----------
+// ---------- Vitrine flottante : produits détourés qui lévitent (sans fond coloré) ----------
 // Trois produits à la fois, de tailles et d'inclinaisons différentes, flottent chacun à
 // leur rythme. Toutes les 5 secondes, un nouveau groupe remplace le précédent.
 class VitrineFlottante extends StatefulWidget {
@@ -64,22 +64,6 @@ class _VitrineState extends State<VitrineFlottante> {
             dimension: cote,
             child: Stack(
               children: [
-                // Halo lumineux derrière les produits
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          kAccentClair.withValues(alpha: .95),
-                          kAccent.withValues(alpha: .35),
-                          kAccent.withValues(alpha: 0),
-                        ],
-                        stops: const [0, .45, 1],
-                      ),
-                    ),
-                  ),
-                ),
                 Positioned.fill(
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 700),

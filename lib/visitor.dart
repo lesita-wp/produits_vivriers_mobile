@@ -193,7 +193,7 @@ class _CatState extends State<CatalogueTab> {
               child: Stack(children: [
                 // Bandeau vert de l'identité, arrondi en bas
                 Container(
-                  height: haut + 196,
+                  height: haut + 150,
                   decoration: const BoxDecoration(
                     gradient: kDegrade,
                     borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
@@ -204,18 +204,23 @@ class _CatState extends State<CatalogueTab> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     _EnTete(connecte: auth.user != null),
                     const SizedBox(height: 18),
-                    _BarreRecherche(
-                      ctrl: q,
-                      onRecherche: () => load(true),
-                      onFiltre: filtrer,
-                      onTri: (v) { tri = v; load(true); },
-                    ),
-                    const SizedBox(height: 20),
                     const _CartePromo(),
                     const SizedBox(height: 22),
                   ]),
                 ),
               ]),
+            ),
+            // Barre de recherche, juste au-dessus des catégories
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+                child: _BarreRecherche(
+                  ctrl: q,
+                  onRecherche: () => load(true),
+                  onFiltre: filtrer,
+                  onTri: (v) { tri = v; load(true); },
+                ),
+              ),
             ),
             // Catégories : titre + « Voir tout », puis pastilles (image ronde à gauche, nom à droite)
             SliverToBoxAdapter(
@@ -291,32 +296,41 @@ class _EnTete extends StatelessWidget {
   const _EnTete({required this.connecte});
 
   @override
-  Widget build(BuildContext c) => Column(children: [
-        const Text(
-          'VOS PRODUITS FRAIS\nDIRECTEMENT À VOTRE TABLE',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: .6),
+  Widget build(BuildContext c) => Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        // Logo de l'application
+        const LogoVGO(taille: 46, surVert: true),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(children: [
+            const Text(
+              'VOS PRODUITS FRAIS\nDIRECTEMENT À VOTRE TABLE',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: .4),
+            ),
+            const SizedBox(height: 8),
+            // Petit ruban aux couleurs du Gabon (vert, jaune, bleu)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: const SizedBox(
+                width: 72,
+                height: 5,
+                child: Row(children: [
+                  Expanded(child: ColoredBox(color: Color(0xFF009E60))),
+                  Expanded(child: ColoredBox(color: kAccent)),
+                  Expanded(child: ColoredBox(color: Color(0xFF3A75C4))),
+                ]),
+              ),
+            ),
+          ]),
         ),
-        const SizedBox(height: 8),
-        // Petit ruban aux couleurs du Gabon (vert, jaune, bleu)
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: const SizedBox(
-            width: 72,
-            height: 5,
-            child: Row(children: [
-              Expanded(child: ColoredBox(color: Color(0xFF009E60))),
-              Expanded(child: ColoredBox(color: kAccent)),
-              Expanded(child: ColoredBox(color: Color(0xFF3A75C4))),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        const SizedBox(width: 10),
+        // Le panier au-dessus de la cloche des notifications
+        Column(mainAxisSize: MainAxisSize.min, children: [
           const _BoutonPanier(),
-          const SizedBox(width: 10),
+          const SizedBox(height: 8),
           _BoutonRond(
             icon: Icons.notifications_none,
+            taille: 44,
             pastille: connecte,
             onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
           ),
@@ -334,7 +348,7 @@ class _BoutonPanier extends StatelessWidget {
       isLabelVisible: nb > 0,
       label: Text('$nb'),
       offset: const Offset(-4, 4),
-      child: _BoutonRond(icon: Icons.shopping_cart_outlined, onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PanierTab()))),
+      child: _BoutonRond(icon: Icons.shopping_cart_outlined, taille: 44, onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PanierTab()))),
     );
   }
 }
@@ -386,7 +400,7 @@ class _BarreRecherche extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
-    const bord = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(30)), borderSide: BorderSide(color: Colors.white));
+    const bord = OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(30)), borderSide: BorderSide(color: kBord));
     return Row(children: [
       Expanded(
         child: TextField(
@@ -394,6 +408,8 @@ class _BarreRecherche extends StatelessWidget {
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => onRecherche(),
           decoration: InputDecoration(
+            filled: true,
+            fillColor: Colors.white,
             hintText: 'Que voulez-vous acheter ?',
             hintStyle: const TextStyle(color: kGris, fontSize: 15),
             prefixIcon: const Padding(padding: EdgeInsets.only(left: 14, right: 6), child: Icon(Icons.search, size: 24, color: kVert)),
@@ -895,6 +911,8 @@ class ProduitCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text('${p['nom']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kSombre)),
+          if (p['mode_vente'] == 'GROS' || p['mode_vente'] == 'LES_DEUX')
+            Text(p['mode_vente'] == 'GROS' ? 'En gros · ${p['unite']}' : 'Détail et gros', style: const TextStyle(fontSize: 11.5, color: kBleu, fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
           Text.rich(
             TextSpan(children: [
@@ -965,6 +983,8 @@ class ProduitDetail extends StatefulWidget {
 class _PDState extends State<ProduitDetail> {
   int q = 1;
   Map<String, dynamic>? sel;
+  /// Achat en gros (produits vendus « en gros et au détail »).
+  bool gros = false;
   @override
   void initState() {
     super.initState();
@@ -974,10 +994,15 @@ class _PDState extends State<ProduitDetail> {
 
   @override
   Widget build(BuildContext c) {
-    final p = widget.p, pr = M(p['producteur']), opts = L(p['options']);
-    final prix = sel != null ? n(sel!['prix_unitaire']) : n(p['prix_unitaire']);
+    final p = widget.p, pr = M(p['producteur']);
+    final modeV = '${p['mode_vente'] ?? 'DETAIL'}';
+    final deuxPrix = modeV == 'LES_DEUX' && gros;
+    final opts = deuxPrix || modeV == 'GROS' ? <Map<String, dynamic>>[] : L(p['options']);
+    final prix = deuxPrix ? n(p['prix_gros']) : (sel != null && opts.isNotEmpty ? n(sel!['prix_unitaire']) : n(p['prix_unitaire']));
+    final uniteAff = deuxPrix ? '${p['unite_gros'] ?? 'lot'}' : (opts.isNotEmpty ? '${sel?['libelle'] ?? p['unite']}' : '${p['unite']}');
     final fav = c.watch<Favs>().has(p['id']);
-    final stock = n(p['stock']);
+    final contenance = deuxPrix && n(p['contenance_gros']) > 1 ? n(p['contenance_gros']) : 1;
+    final stock = n(p['stock']) ~/ contenance;
     void boutique() => Navigator.push(c, MaterialPageRoute(builder: (_) => BoutiqueProducteur(pr['id'])));
 
     final categorie = '${M(p['categorie'])['libelle'] ?? ''}';
@@ -1028,13 +1053,25 @@ class _PDState extends State<ProduitDetail> {
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(fcfa(prix), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: kVertFonce)),
-                        Text('par ${sel?['libelle'] ?? p['unite']}', style: const TextStyle(fontSize: 12, color: kGris)),
+                        Text('par $uniteAff${modeV == 'GROS' || deuxPrix ? ' (en gros)' : ''}', style: const TextStyle(fontSize: 12, color: kGris)),
                       ]),
                     ),
                     _BoutonQte(icon: Icons.remove, clair: true, onTap: q > 1 ? () => setState(() => q--) : null),
                     SizedBox(width: 38, child: Text('$q', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
                     _BoutonQte(icon: Icons.add, onTap: q < stock ? () => setState(() => q++) : null),
                   ]),
+                  if (modeV == 'LES_DEUX') ...[
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 10, children: [
+                      _OptionPilule(texte: 'Au détail · ${fcfa(p['prix_unitaire'])} / ${p['unite']}', choisi: !gros, onTap: () => setState(() { gros = false; q = 1; })),
+                      _OptionPilule(texte: 'En gros · ${fcfa(p['prix_gros'])} / ${p['unite_gros'] ?? 'lot'}', choisi: gros, onTap: () => setState(() { gros = true; q = 1; })),
+                    ]),
+                  ],
+                  if (modeV == 'GROS' || deuxPrix)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text('Achat en gros : livraison par un livreur avec véhicule (à partir de 5 000 FCFA par tour).', style: TextStyle(fontSize: 12, color: kGris)),
+                    ),
                   const SizedBox(height: 10),
                   // Producteur • localisation
                   InkWell(
@@ -1124,7 +1161,7 @@ class _PDState extends State<ProduitDetail> {
                       onPressed: stock <= 0
                           ? null
                           : () {
-                              c.read<Cart>().add(p, q, option: sel);
+                              c.read<Cart>().add(p, q, option: opts.isEmpty ? null : sel, gros: gros);
                               snack(c, 'Ajouté au panier');
                             },
                       child: FittedBox(
@@ -1460,9 +1497,7 @@ class _LoginState extends State<LoginScreen> {
 
     final compact = !large;
     final formulaire = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      const Text('🌱  100 % producteurs locaux', textAlign: TextAlign.center, style: TextStyle(fontSize: 13)),
-      SizedBox(height: compact ? 8 : 12),
-      Text('Bon retour\nparmi nous.',
+      Text('Salut, bienvenue !',
           textAlign: TextAlign.center, style: TextStyle(fontSize: large ? 44 : 26, fontWeight: FontWeight.w800, height: 1.1)),
       SizedBox(height: compact ? 8 : 10),
       SizedBox(height: compact ? 20 : 28),
@@ -1514,9 +1549,9 @@ class _LoginState extends State<LoginScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: Row(children: [
-          ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.asset('assets/images/logo.png', width: 30, height: 30)),
+          const LogoVGO(taille: 34, avecNom: false),
           const SizedBox(width: 10),
-          const Text('Produits Vivriers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('VivriersGo', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         ]),
       ),
       body: SafeArea(
@@ -1698,6 +1733,11 @@ class _CheckoutState extends State<Checkout> {
               ligne('Sous-total', fcfa(e['sous_total'] ?? cart.total)),
               if (n(e['remise']) > 0) ligne('Remise', '- ${fcfa(e['remise'])}'),
               if (est != null) ligne('Frais de livraison${n(e['nb_commandes']) > 1 ? ' (${e['nb_commandes']} producteurs)' : ''}', n(e['frais']) == 0 ? 'Offerts' : fcfa(e['frais'])),
+              if (est != null && e['type_livraison'] == 'VEHICULE')
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('Commande en gros : livraison par véhicule (${e['nb_tours'] ?? 1} tour(s)). Le prix est celui d’un tour multiplié par le nombre de tours.', style: const TextStyle(fontSize: 12, color: kBleu)),
+                ),
               if (est == null) const Text('Choisissez une zone pour voir les frais de livraison.', style: TextStyle(fontSize: 12)),
               const Divider(),
               ligne('Total à payer', fcfa(e['total'] ?? cart.total), bold: true),

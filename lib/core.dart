@@ -16,7 +16,7 @@ import 'echanges.dart';
 // Pour un vrai téléphone, on la donne à la compilation :
 //   flutter build apk --release --dart-define=API_URL=http://<IP-du-PC>:8000/api/v1
 // Chrome / Windows : --dart-define=API_URL=http://127.0.0.1:8000/api/v1
-const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'https://produits-vivriers.195-110-35-193.sslip.io/api/v1');
+const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000/api/v1 ');
 
 /// Adresse actuelle de l'API. Elle est trouvée toute seule : le PC qui héberge l'API
 /// (script demarrer.ps1) publie l'adresse du tunnel sur ntfy.sh, et l'appli la lit ici.
@@ -28,9 +28,9 @@ const canalAdresse = 'produits-vivriers-api-fe1378e63c15ff76';
 
 /// À appeler au démarrage : reprend la dernière adresse connue, puis va chercher la plus récente.
 Future<void> chargerAdresseApi() async {
-  // Serveur en ligne : adresse fixe, plus de tunnel ni de ntfy.
-  baseUrl = apiParDefaut;
-  await (await SharedPreferences.getInstance()).remove('api_url');
+  final s = (await SharedPreferences.getInstance()).getString('api_url');
+  if (s != null && s.trim().isNotEmpty) baseUrl = s.trim();
+  await actualiserAdresseApi();
 }
 
 /// Nettoie une adresse : espaces, « / » final, « /api/v1 » ajouté si absent.
@@ -45,9 +45,28 @@ String normaliserAdresseApi(String brut) {
   return u;
 }
 
-/// Ancienne recherche de l'adresse du tunnel (ntfy.sh), désactivée depuis la mise en ligne
-/// du serveur : l'adresse est fixe. Renvoie toujours false (adresse inchangée).
-Future<bool> actualiserAdresseApi() async => false;
+/// Lit la dernière adresse publiée par le PC. Renvoie true si elle a changé.
+/// Seules les adresses https://….trycloudflare.com sont acceptées.
+Future<bool> actualiserAdresseApi() async {
+  try {
+    final r = await http
+        .get(Uri.parse('https://ntfy.sh/$canalAdresse/raw?poll=1&since=latest'))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) return false;
+    final lignes = r.body.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    if (lignes.isEmpty) return false;
+    final u = normaliserAdresseApi(lignes.last);
+    final hote = Uri.tryParse(u)?.host ?? '';
+    if (!u.startsWith('https://') || !hote.endsWith('.trycloudflare.com') || u == baseUrl) return false;
+    baseUrl = u;
+    await (await SharedPreferences.getInstance()).setString('api_url', u);
+    // Les données gardées en cache pointent vers l'ancienne adresse (images) : on repart de zéro.
+    await CacheApi.vider();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 final navKey = GlobalKey<NavigatorState>();
 
@@ -404,6 +423,14 @@ String dt(dynamic s) {
   return '${t(d.day)}/${t(d.month)}/${d.year} ${t(d.hour)}:${t(d.minute)}';
 }
 
+/// Date seule : 20/01/2027.
+String jour(dynamic s) {
+  final d = DateTime.tryParse('${s ?? ''}');
+  if (d == null) return '';
+  String t(int x) => x.toString().padLeft(2, '0');
+  return '${t(d.day)}/${t(d.month)}/${d.year}';
+}
+
 const modes = {
   'AIRTEL_MONEY': 'Airtel Money',
   'MOOV_MONEY': 'Moov Money',
@@ -418,6 +445,57 @@ const lib = {
   'ACCEPTE': 'Accepté', 'REFUSE': 'Refusé', 'REMBOURSE': 'Remboursé', 'DEMANDE': 'En examen',
 };
 const creneaux = {'IMMEDIAT': 'Dès que possible', 'APRES_MIDI': 'Cet après-midi', 'LENDEMAIN_MATIN': 'Demain matin'};
+
+/// Les 9 provinces du Gabon : un livreur ne livre que dans la province du producteur.
+const provinces = ['Estuaire', 'Haut-Ogooué', 'Moyen-Ogooué', 'Ngounié', 'Nyanga', 'Ogooué-Ivindo', 'Ogooué-Lolo', 'Ogooué-Maritime', 'Woleu-Ntem'];
+const typesVehicule = {'MOTO': 'Moto (petites commandes)', 'VOITURE': 'Voiture, pick-up ou camion (commandes en gros)'};
+const modesVente = {'DETAIL': 'Au détail', 'GROS': 'En gros', 'LES_DEUX': 'En gros et au détail'};
+
+/// Numéro de téléphone réduit à ses chiffres, sans l'indicatif 241 ni le 0 de tête.
+String _chiffresTel(String? t) {
+  var d = (t ?? '').replaceAll(RegExp(r'\D'), '');
+  if (d.startsWith('241')) d = d.substring(3);
+  return d.replaceFirst(RegExp(r'^0+'), '');
+}
+
+/// true si ce numéro est celui de la personne connectée (on ne s'appelle pas soi-même).
+bool estMonNumero(BuildContext c, String? tel) {
+  final moi = _chiffresTel('${M(c.read<Auth>().user)['telephone'] ?? ''}');
+  return moi.isNotEmpty && moi == _chiffresTel(tel);
+}
+
+// ---------- Logo de l'application : « VGO », et en petit « VivriersGo » ----------
+class LogoVGO extends StatelessWidget {
+  final double taille;
+  /// true sur fond vert (logo blanc), false sur fond blanc.
+  final bool surVert;
+  final bool avecNom;
+  const LogoVGO({super.key, this.taille = 44, this.surVert = false, this.avecNom = true});
+  @override
+  Widget build(BuildContext c) {
+    final fond = surVert ? Colors.white : kVert;
+    final texte = surVert ? kVert : Colors.white;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        width: taille,
+        height: taille,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: fond, borderRadius: BorderRadius.circular(taille * .3), boxShadow: kOmbre),
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: 'V', style: TextStyle(color: texte)),
+            const TextSpan(text: 'GO', style: TextStyle(color: kAccent)),
+          ]),
+          style: TextStyle(fontSize: taille * .36, fontWeight: FontWeight.w900, letterSpacing: .3, height: 1),
+        ),
+      ),
+      if (avecNom) ...[
+        SizedBox(height: taille * .06),
+        Text('VivriersGo', style: TextStyle(fontSize: (taille * .22).clamp(9, 14).toDouble(), fontWeight: FontWeight.w700, color: surVert ? Colors.white : kVertFonce)),
+      ],
+    ]);
+  }
+}
 void snack(BuildContext c, String m, {bool err = false}) {
   ScaffoldMessenger.of(c).hideCurrentSnackBar();
   ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
@@ -647,20 +725,26 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
-  String keyOf(Map i) => '${i['id']}-${i['option_id'] ?? 0}';
+  String keyOf(Map i) => '${i['id']}-${i['option_id'] ?? 0}-${i['gros'] == true ? 1 : 0}';
 
-  void add(Map p, int q, {Map? option}) {
-    final stock = n(p['stock']).toInt();
-    final oid = option == null ? null : option['id'];
-    final k = '${p['id']}-${oid ?? 0}';
+  /// gros : achat en gros (sacs…). Un produit vendu uniquement en gros est toujours acheté en gros.
+  void add(Map p, int q, {Map? option, bool gros = false}) {
+    final mode = '${p['mode_vente'] ?? 'DETAIL'}';
+    final enGros = mode == 'GROS' || (mode == 'LES_DEUX' && gros);
+    final deuxPrix = mode == 'LES_DEUX' && enGros;
+    final contenance = deuxPrix ? (n(p['contenance_gros']).toInt() < 1 ? 1 : n(p['contenance_gros']).toInt()) : 1;
+    final stock = n(p['stock']).toInt() ~/ contenance;
+    final oid = enGros || option == null ? null : option['id'];
+    final k = '${p['id']}-${oid ?? 0}-${enGros ? 1 : 0}';
     final i = items.indexWhere((e) => keyOf(e) == k);
     if (i >= 0) {
       items[i]['qty'] = (n(items[i]['qty']) + q).clamp(1, stock < 1 ? 1 : stock).toInt();
     } else {
       items.add({
-        'id': p['id'], 'nom': p['nom'], 'unite': p['unite'], 'photo': p['photo_url'], 'stock': stock, 'qty': q,
-        'prix': option == null ? n(p['prix_unitaire']) : n(option['prix_unitaire']),
-        'option_id': oid, 'option_label': option?['libelle'],
+        'id': p['id'], 'nom': p['nom'], 'photo': p['photo_url'], 'stock': stock, 'qty': q, 'gros': enGros,
+        'unite': deuxPrix ? (p['unite_gros'] ?? 'lot') : p['unite'],
+        'prix': deuxPrix ? n(p['prix_gros']) : (oid == null ? n(p['prix_unitaire']) : n(option!['prix_unitaire'])),
+        'option_id': oid, 'option_label': enGros ? 'en gros' : option?['libelle'],
       });
     }
     _save();
@@ -712,7 +796,7 @@ class Cart extends ChangeNotifier {
 
   Map<String, dynamic> payload() => {
         'items': [
-          for (final i in items) {'produit_id': i['id'], 'quantite': i['qty'], if (i['option_id'] != null) 'option_id': i['option_id']}
+          for (final i in items) {'produit_id': i['id'], 'quantite': i['qty'], if (i['option_id'] != null) 'option_id': i['option_id'], if (i['gros'] == true) 'gros': true}
         ],
         'packs': [
           for (final p in packs) {'pack_id': p['id'], 'quantite': p['qty']}
@@ -784,7 +868,30 @@ class ErrV extends StatelessWidget {
             const SizedBox(height: 14),
             Text(m, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, height: 1.4)),
             const SizedBox(height: 16),
-            FilledButton(onPressed: retry, child: const Text('Réessayer')),
+            if (m.contains('reverser')) ...[
+              FilledButton.icon(
+                icon: const Icon(Icons.payments_outlined),
+                label: const Text('Reverser l’argent maintenant'),
+                onPressed: () async {
+                  await Navigator.push(c, MaterialPageRoute(builder: (_) => const ReversementsScreen()));
+                  retry();
+                },
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: retry, child: const Text('Réessayer')),
+            ] else if (m.contains('abonnement')) ...[
+              FilledButton.icon(
+                icon: const Icon(Icons.workspace_premium),
+                label: const Text('Payer mon abonnement'),
+                onPressed: () async {
+                  await Navigator.push(c, MaterialPageRoute(builder: (_) => const AbonnementScreen()));
+                  retry();
+                },
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: retry, child: const Text('Réessayer')),
+            ] else
+              FilledButton(onPressed: retry, child: const Text('Réessayer')),
           ]),
         ),
       );
@@ -990,7 +1097,8 @@ class CommandeCard extends StatelessWidget {
   const CommandeCard(this.c, {super.key});
   Widget row(IconData i, String t, [String? s, Widget? trailing]) =>
       ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(i, size: 20), title: Text(t), subtitle: s == null || s.isEmpty ? null : Text(s), trailing: trailing);
-  Widget tel(BuildContext x, String? t) => (t == null || t.isEmpty)
+  // Pas de bouton « Appeler » vers son propre numéro.
+  Widget tel(BuildContext x, String? t) => (t == null || t.isEmpty || estMonNumero(x, t))
       ? const SizedBox.shrink()
       : IconButton(icon: const Icon(Icons.call), tooltip: 'Appeler', onPressed: () => appeler(x, t));
   Widget ligne(String l, String v) => ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(l), trailing: Text(v));
@@ -1002,9 +1110,14 @@ class CommandeCard extends StatelessWidget {
       Row(children: [SChip('${c['statut']}', label: '${c['statut_libelle']}'), const Spacer(), Text(dt(c['created_at']), style: const TextStyle(fontSize: 12))]),
       const SizedBox(height: 8),
       if (clu.isNotEmpty) row(Icons.person, 'Client : ${nm(clu)}', '${clu['telephone'] ?? ''}', tel(x, clu['telephone']?.toString())),
-      if (pr.isNotEmpty) row(Icons.agriculture, '${pr['nom_exploitation']}', '${pr['localisation']}', tel(x, pu['telephone']?.toString())),
+      if (pr.isNotEmpty)
+        row(Icons.agriculture, '${pr['nom_exploitation']}',
+            '${pr['localisation'] ?? ''}${pr['ville'] != null ? ', ${pr['ville']}' : ''}${pr['province'] != null ? ' (${pr['province']})' : ''}${'${pu['telephone'] ?? ''}'.isNotEmpty ? '\nTél. ${pu['telephone']}' : ''}',
+            tel(x, pu['telephone']?.toString())),
       row(Icons.location_on, 'Adresse de livraison', '${c['adresse_livraison']}'),
       row(Icons.schedule, 'Créneau : ${c['creneau_libelle'] ?? ''}'),
+      if (c['type_livraison'] == 'VEHICULE')
+        row(Icons.local_shipping, 'Livraison en véhicule (commande en gros)', '${c['nb_tours'] ?? 1} tour(s) · ${fcfa(c['frais_livraison'])}'),
       const Divider(),
       for (final l in L(c['lignes']))
         ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text('${l['quantite']} ${l['unite']} × ${l['nom_produit']}'), trailing: Text(fcfa(n(l['quantite']) * n(l['prix_unitaire'])))),
@@ -1014,7 +1127,7 @@ class CommandeCard extends StatelessWidget {
       ListTile(contentPadding: EdgeInsets.zero, title: const Text('Total', style: TextStyle(fontWeight: FontWeight.bold)), trailing: Text(fcfa(c['montant_total']), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
       if (pa.isNotEmpty) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.payments), title: Text('Paiement : ${modes[pa['mode']] ?? pa['mode']}'), trailing: SChip('${pa['statut']}')),
       if (lv.isNotEmpty)
-        row(Icons.local_shipping, 'Livraison : ${lib[lv['statut']] ?? lv['statut']}', lu.isEmpty ? 'Aucun livreur assigné' : 'Livreur : ${nm(lu)} • ${lu['telephone'] ?? ''}', tel(x, lu['telephone']?.toString())),
+        row(Icons.delivery_dining, 'Livraison : ${lib[lv['statut']] ?? lv['statut']}', lu.isEmpty ? 'Aucun livreur assigné' : 'Livreur : ${nm(lu)} • ${lu['telephone'] ?? ''}${M(lv['livreur'])['vehicule'] != null ? ' • ${M(lv['livreur'])['vehicule']}' : ''}', tel(x, lu['telephone']?.toString())),
       if (c['motif_annulation'] != null) Text('Motif : ${c['motif_annulation']}'),
       if (L(c['historiques']).isNotEmpty) ...[
         const Divider(),
@@ -1185,7 +1298,7 @@ class _ProfilTabState extends State<ProfilTab> {
   static const labels = {
     'prenom': 'Prénom', 'nom': 'Nom', 'email': 'Email', 'telephone': 'Téléphone', 'ville': 'Ville ou province', 'quartier': 'Quartier',
     'repere': 'Adresse détaillée / repère', 'nom_exploitation': 'Nom de l’exploitation', 'localisation': 'Localisation du dépôt',
-    'description': 'Description', 'vehicule': 'Type de véhicule',
+    'description': 'Description', 'vehicule': 'Mon véhicule (marque, modèle…)',
   };
   @override
   void initState() {
@@ -1238,6 +1351,48 @@ class _ProfilTabState extends State<ProfilTab> {
             onChanged: (v) => run(c, () => a.update({'refrigere': v})),
           ),
           _ZoneLivreur(valeur: lv['id_zone'], onChanged: (v) => run(c, () => a.update({'id_zone': v}), ok: 'Zone enregistrée')),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: DropdownButtonFormField<String>(
+              initialValue: typesVehicule.containsKey(lv['type_vehicule']) ? '${lv['type_vehicule']}' : 'MOTO',
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Type de véhicule', helperText: 'Les commandes en gros (sacs…) vont aux livreurs qui ont un véhicule.'),
+              items: [for (final e in typesVehicule.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+              onChanged: (v) => run(c, () => a.update({'type_vehicule': v}), ok: 'Véhicule enregistré'),
+            ),
+          ),
+        ],
+        if (u['role'] == 'producteur' || u['role'] == 'livreur') ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: DropdownButtonFormField<String>(
+              initialValue: provinces.contains(M(u[u['role']])['province']) ? '${M(u[u['role']])['province']}' : null,
+              decoration: InputDecoration(
+                labelText: 'Ma province',
+                helperText: u['role'] == 'livreur' ? 'Vous livrez uniquement les producteurs de votre province.' : 'Vos commandes sont livrées par les livreurs de votre province.',
+              ),
+              items: [for (final p in provinces) DropdownMenuItem(value: p, child: Text(p))],
+              onChanged: (v) => run(c, () => a.update({'province': v}), ok: 'Province enregistrée'),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.workspace_premium, color: kVert),
+              title: const Text('Mon abonnement'),
+              subtitle: Text(M(u['abonnement'])['a_jour'] == true ? 'À jour jusqu’au ${jour(M(u['abonnement'])['date_fin'])}' : 'Pas à jour : payez pour accéder à la plateforme'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const AbonnementScreen())),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.account_balance_wallet, color: kVert),
+              title: const Text('Mon portefeuille'),
+              subtitle: const Text('Mon argent, retirer quand je veux'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const PortefeuilleScreen())),
+            ),
+          ),
         ],
         const SizedBox(height: 8),
         for (final e in k.entries) tf(e.value, labels[e.key] ?? e.key, lines: e.key == 'repere' || e.key == 'description' ? 2 : 1),

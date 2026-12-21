@@ -69,12 +69,12 @@ class AdminCmd extends StatelessWidget {
         if (d['statut'] == 'PRETE_A_LIVRER' || d['statut'] == 'ECHOUEE')
           FilledButton.icon(icon: const Icon(Icons.assignment_ind), label: Text(d['statut'] == 'ECHOUEE' ? 'Livraison échouée (le livreur peut relancer)' : 'Assigner un livreur'), onPressed: d['statut'] == 'ECHOUEE' ? null : () async {
             List<Map<String, dynamic>> l = [];
-            if (!await run(x, () async => l = L((await Api.i.get('/admin/livreurs', {'disponibles': 1}))['data']))) return;
+            if (!await run(x, () async => l = L((await Api.i.get('/admin/livreurs', {'disponibles': 1, 'commande': id}))['data']))) return;
             if (!x.mounted) return;
-            if (l.isEmpty) return snack(x, 'Aucun livreur disponible', err: true);
+            if (l.isEmpty) return snack(x, d['type_livraison'] == 'VEHICULE' ? 'Aucun livreur avec véhicule disponible dans la province du producteur' : 'Aucun livreur disponible dans la province du producteur', err: true);
             final ch = await showDialog<Map<String, dynamic>>(
               context: x,
-              builder: (y) => SimpleDialog(title: const Text('Choisir un livreur disponible'), children: [for (final v in l) SimpleDialogOption(onPressed: () => Navigator.pop(y, v), child: Text('${nm(M(v['user']))} • ${v['vehicule'] ?? ''}${v['refrigere'] == true ? ' • ❄ équipé froid' : ''}'))]),
+              builder: (y) => SimpleDialog(title: const Text('Choisir un livreur disponible'), children: [for (final v in l) SimpleDialogOption(onPressed: () => Navigator.pop(y, v), child: Text('${nm(M(v['user']))} • ${v['vehicule'] ?? ''} • ${v['province'] ?? ''}${v['refrigere'] == true ? ' • ❄ équipé froid' : ''}'))]),
             );
             if (ch != null && x.mounted) await call(x, () => Api.i.post('/admin/commandes/$id/assigner', {'livreur_id': ch['id']}), re, 'Livreur assigné');
           }),

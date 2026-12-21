@@ -244,7 +244,7 @@ class _CarteLivreurState extends State<CarteLivreur> {
               IconButton.filledTonal(
                 tooltip: 'Appeler le livreur',
                 icon: const Icon(Icons.call),
-                onPressed: () => launchUrl(Uri.parse('tel:${livreur['telephone']}')),
+                onPressed: estMonNumero(c, '${livreur['telephone'] ?? ''}') ? null : () => launchUrl(Uri.parse('tel:${livreur['telephone']}')),
               ),
           ]),
         ),
