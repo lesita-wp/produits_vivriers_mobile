@@ -16,7 +16,7 @@ import 'echanges.dart';
 // Pour un vrai téléphone, on la donne à la compilation :
 //   flutter build apk --release --dart-define=API_URL=http://<IP-du-PC>:8000/api/v1
 // Chrome / Windows : --dart-define=API_URL=http://127.0.0.1:8000/api/v1
-const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000/api/v1 ');
+const apiParDefaut = String.fromEnvironment('API_URL', defaultValue: 'https://produits-vivriers.195-110-35-193.sslip.io/api/v1');
 
 /// Adresse actuelle de l'API. Elle est trouvée toute seule : le PC qui héberge l'API
 /// (script demarrer.ps1) publie l'adresse du tunnel sur ntfy.sh, et l'appli la lit ici.
@@ -28,9 +28,9 @@ const canalAdresse = 'produits-vivriers-api-fe1378e63c15ff76';
 
 /// À appeler au démarrage : reprend la dernière adresse connue, puis va chercher la plus récente.
 Future<void> chargerAdresseApi() async {
-  final s = (await SharedPreferences.getInstance()).getString('api_url');
-  if (s != null && s.trim().isNotEmpty) baseUrl = s.trim();
-  await actualiserAdresseApi();
+  // Serveur en ligne : adresse fixe, plus de tunnel ni de ntfy.
+  baseUrl = apiParDefaut;
+  await (await SharedPreferences.getInstance()).remove('api_url');
 }
 
 /// Nettoie une adresse : espaces, « / » final, « /api/v1 » ajouté si absent.
@@ -45,28 +45,9 @@ String normaliserAdresseApi(String brut) {
   return u;
 }
 
-/// Lit la dernière adresse publiée par le PC. Renvoie true si elle a changé.
-/// Seules les adresses https://….trycloudflare.com sont acceptées.
-Future<bool> actualiserAdresseApi() async {
-  try {
-    final r = await http
-        .get(Uri.parse('https://ntfy.sh/$canalAdresse/raw?poll=1&since=latest'))
-        .timeout(const Duration(seconds: 8));
-    if (r.statusCode != 200) return false;
-    final lignes = r.body.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
-    if (lignes.isEmpty) return false;
-    final u = normaliserAdresseApi(lignes.last);
-    final hote = Uri.tryParse(u)?.host ?? '';
-    if (!u.startsWith('https://') || !hote.endsWith('.trycloudflare.com') || u == baseUrl) return false;
-    baseUrl = u;
-    await (await SharedPreferences.getInstance()).setString('api_url', u);
-    // Les données gardées en cache pointent vers l'ancienne adresse (images) : on repart de zéro.
-    await CacheApi.vider();
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
+/// Ancienne recherche de l'adresse du tunnel (ntfy.sh), désactivée depuis la mise en ligne
+/// du serveur : l'adresse est fixe. Renvoie toujours false (adresse inchangée).
+Future<bool> actualiserAdresseApi() async => false;
 
 final navKey = GlobalKey<NavigatorState>();
 
