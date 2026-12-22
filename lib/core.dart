@@ -12,18 +12,17 @@ import 'package:url_launcher/url_launcher.dart';
 import 'suivi.dart';
 import 'echanges.dart';
 
-// Adresse de l'API. Par défaut : émulateur Android (10.0.2.2 = le PC vu depuis l'émulateur).
-// Pour un vrai téléphone, on la donne à la compilation :
-//   flutter build apk --release --dart-define=API_URL=http://<IP-du-PC>:8000/api/v1
-// Chrome / Windows : --dart-define=API_URL=http://127.0.0.1:8000/api/v1
+// Adresse de l'API. Par défaut : le tunnel Cloudflare vers l'API du PC (demarrer.ps1).
+// Cette adresse change à chaque redémarrage du tunnel : il faut alors la remplacer et recompiler.
+// Serveur en ligne : https://produits-vivriers.195-110-35-193.sslip.io/api/v1
+// Pour tester avec l'API locale, on la remplace à la compilation :
+//   flutter run --dart-define=API_URL=http://127.0.0.1:8000/api/v1
 const apiParDefaut = String.fromEnvironment(
   'API_URL',
   defaultValue: 'https://produits-vivriers.195-110-35-193.sslip.io/api/v1',
 );
 
-/// Adresse actuelle de l'API. Elle est trouvée toute seule : le PC qui héberge l'API
-/// (script demarrer.ps1) publie l'adresse du tunnel sur ntfy.sh, et l'appli la lit ici.
-/// Aucun réglage à faire dans l'appli, même quand l'adresse du tunnel change.
+/// Adresse actuelle de l'API (le tunnel, sauf si API_URL est donnée).
 String baseUrl = apiParDefaut;
 
 /// Canal ntfy.sh où le PC publie l'adresse du tunnel (doit être le même que dans demarrer.ps1).
